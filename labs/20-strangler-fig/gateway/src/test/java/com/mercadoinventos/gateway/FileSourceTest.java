@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
@@ -33,6 +34,22 @@ class FileSourceTest {
         write(file, "{\"stage\": esto no es JSON", 10);
         Thread.sleep(2500);
         assertThat(state.catalogOnNew()).as("con un archivo roto, se queda con el último estado válido").isTrue();
+    }
+
+    @Test
+    void an_edit_between_the_first_read_and_the_watcher_start_is_not_lost(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("migration.json");
+        write(file, "{\"stage\":1,\"catalog\":\"LEGACY\",\"ordersToNewPercent\":0,\"legacyEnabled\":true}", 0);
+        FileSource source = new FileSource(file.toString(), JsonMapper.builder().build());
+        source.load();
+
+        // Lo mismo que pasa si el hilo del watcher tarda en arrancar y alguien edita justo en ese momento.
+        write(file, "{\"stage\":2,\"catalog\":\"NEW\",\"ordersToNewPercent\":0,\"legacyEnabled\":true}", 5);
+        AtomicReference<Migration> seen = new AtomicReference<>();
+        source.watch(seen::set);
+
+        waitUntil(() -> seen.get() != null);
+        assertThat(seen.get().stage()).isEqualTo(2);
     }
 
     @Test
