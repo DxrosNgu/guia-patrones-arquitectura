@@ -3,7 +3,7 @@
 > La misma saga del lab 16, pero con un **orquestador**: un componente que conoce el flujo completo, envía **comandos** a cada participante, espera sus **respuestas**, mide el tiempo y decide cuándo compensar.
 
 **Patrones:** Saga · Orchestration · Saga Execution Coordinator · Command/Reply Channels · Compensating Transaction · Pivot Transaction · Timeout / Retry
-**Stack:** Quarkus (orders con el orquestador, payments) · FastAPI (inventory, shipping) · React + TypeScript · **Infra:** PostgreSQL, Kafka · **Tiempo estimado:** 2 h · **Requiere:** lab 16
+**Stack:** Quarkus (orders con el orquestador, payments) · FastAPI (inventory, shipping) · React + TypeScript · **Infra:** PostgreSQL, Kafka · Temporal ([variante](#variante-la-misma-saga-con-temporal)) · **Tiempo estimado:** 2 h · **Requiere:** lab 16
 
 ![El caso S13 en la UI: timeouts, reintentos, la saga abandonada, las compensaciones y las respuestas tardías ignoradas](docs/ui.png)
 
@@ -136,21 +136,7 @@ Los casos S6, S10 y S13 **no tenían solución** en la coreografía. Son la raz�
 
 ### ¿Y un motor de workflows?
 
-Lo que este lab construye a mano (estado persistido, timeouts, reintentos, compensaciones) es exactamente lo que ofrecen motores como **Temporal**, **Camunda** o **AWS Step Functions**. Con Temporal, el flujo se escribe como código "normal" y el motor lo hace durable:
-
-```java
-// Pseudocódigo de Temporal: el motor persiste cada paso y reintenta solo.
-inventory.reserveStock(order);
-try {
-    payments.charge(order);               // timeout y reintentos configurados en la actividad
-} catch (PaymentFailed e) {
-    inventory.releaseStock(order);        // compensación
-    throw e;
-}
-shipping.schedule(order);
-```
-
-Hacerlo a mano primero sirve para **entender** qué hace el motor por ti. En un proyecto real con muchas sagas, el motor suele ganar. Queda como ejercicio avanzado rehacer este lab con Temporal (hay una extensión de Quarkus en Quarkiverse).
+Lo que este lab construye a mano (estado persistido, timeouts, reintentos, compensaciones) es lo que ofrecen motores como **Temporal**, **Camunda** o **AWS Step Functions**. Hacerlo a mano primero sirve para **entender** qué hace el motor por ti. Al final del lab está [la misma saga con Temporal](#variante-la-misma-saga-con-temporal), con los mismos participantes y el mismo `smoke.sh`.
 
 ## Costo y cuándo NO usarlo
 
@@ -179,8 +165,126 @@ En el orquestador:
 Ningún participante existente cambia. Si el antifraude no responde, aplica la regla "antes del pivote": reintentar y luego abandonar.
 </details>
 
+## Variante: la misma saga con Temporal
+
+Esta variante reemplaza **solo** `orders` por [`services/orders-temporal`](services/orders-temporal/): el orquestador pasa a ser un *workflow* de [Temporal](https://temporal.io/), y Temporal guarda su estado, sus plazos y sus reintentos. Inventario, pagos, envíos, los topics de Kafka, la UI y `smoke.sh` **no cambian**. El mismo `smoke.sh`, sin tocarlo, pasa contra las dos versiones.
+
+![El caso S13 en la UI de Temporal: ChargePayment con tres intentos vencidos, la compensación ReleaseStock y RefundPayment reintentado hasta que pagos volvió](docs/temporal-s13.png)
+
+*Caso S13 en la UI de Temporal. `ChargePayment` tuvo 3 intentos y los tres vencieron (naranja), así que la saga se abandonó. `ReleaseStock` se confirmó enseguida. `RefundPayment` se reintentó hasta que pagos volvió. Las marcas violetas son las señales que alimentan la línea de tiempo de la UI del lab.*
+
+### Levántala
+
+```bash
+cd labs/17-saga-orquestacion
+docker compose down -v      # si estaba levantado el orquestador hecho a mano
+export COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.temporal.yaml
+docker compose up --build -d
+./smoke.sh                  # el mismo de arriba (≈ 2 min)
+```
+
+Con `COMPOSE_FILE`, **todos** los `docker compose` de esa terminal usan la variante, también los `stop`/`start` del smoke. Para volver al orquestador hecho a mano: `docker compose down -v` y `unset COMPOSE_FILE`.
+
+- **UI del lab:** http://localhost:3000, igual que antes.
+- **UI de Temporal:** http://localhost:8233. Cada saga es un workflow cuyo id es el del pedido.
+- **Desde la terminal**, con la CLI de Temporal que trae el contenedor:
+
+```bash
+docker compose exec temporal temporal workflow list --address 127.0.0.1:7233
+docker compose exec temporal temporal workflow show --address 127.0.0.1:7233 -w <id del pedido>       # la historia, evento por evento
+docker compose exec temporal temporal workflow describe --address 127.0.0.1:7233 -w <id del pedido>   # incluye el intento actual de cada actividad
+docker compose exec temporal temporal workflow query --address 127.0.0.1:7233 -w <id del pedido> --type view
+```
+
+> ⚠️ **Si la UI de Temporal se queda en blanco.** En el Chromium con el que se probó la guía pasa con todas las versiones probadas de la UI (2.42 a 2.50). Su política de seguridad (CSP) autoriza solo su script inicial, y ese script carga el resto con `import()`, que Chromium bloquea (la consola dice `violates the following Content Security Policy directive`). La captura de arriba se tomó con la CSP desactivada en el navegador de prueba. Si te pasa, la CLI muestra lo mismo.
+
+### El flujo, de arriba abajo
+
+En el orquestador hecho a mano, cada respuesta entra por `on(...)` y un `switch` decide según el estado guardado en la tabla. Aquí el flujo es el método [`run()`](services/orders-temporal/src/main/java/com/mercadoinventos/orders/OrderSagaWorkflow.java), que se lee como código secuencial:
+
+```java
+try {
+    step(State.RESERVING_STOCK, () -> inventory.reserveStock(order));
+} catch (StepFailed failed) {
+    // Sin stock: no hay nada que deshacer. Sin respuesta o cancelado: quizá se reservó, así que se libera.
+    return failed.refused() ? finish(State.REJECTED) : compensate(failed.outcome(), RELEASE_STOCK);
+}
+try {
+    step(State.CHARGING, () -> payments.chargePayment(order));        // el PIVOTE
+} catch (StepFailed failed) {
+    return failed.refused()
+        ? compensate(State.REJECTED, RELEASE_STOCK)
+        : compensate(failed.outcome(), RELEASE_STOCK, REFUND_PAYMENT);
+}
+try {
+    step(State.SCHEDULING_SHIPMENT, () -> shipping.scheduleShipment(order));   // reintentos sin límite
+} catch (StepFailed failed) {
+    return compensate(State.CANCELLED, RELEASE_STOCK, REFUND_PAYMENT);
+}
+return finish(State.APPROVED);
+```
+
+Cada comando del lab (`ReserveStock`, `ChargePayment`…) es una **actividad**: el código que puede fallar o tardar. Temporal le pone el plazo y la reintenta según sus `ActivityOptions`:
+
+```java
+ActivityOptions.newBuilder()
+    .setStartToCloseTimeout(Duration.ofSeconds(5))   // sin respuesta en 5 s → intento perdido
+    .setRetryOptions(RetryOptions.newBuilder()
+        .setMaximumAttempts(3)                       // antes del pivote; 0 (sin límite) después y al compensar
+        .build())
+```
+
+### Qué reemplaza Temporal
+
+| | A mano ([`orders`](services/orders/)) | Con Temporal ([`orders-temporal`](services/orders-temporal/)) |
+|---|---|---|
+| Estado de la saga | Tabla `saga_instance` | La historia del workflow, en Temporal. `orders` ya no tiene base de datos |
+| Timeouts | Un *scheduler* que cada segundo busca `deadline < now` con `FOR UPDATE SKIP LOCKED` | `setStartToCloseTimeout` en la actividad |
+| Reintentos | `attempts++` y reenviar desde el scheduler | `RetryOptions` |
+| Enviar comandos | Outbox + relay, para no perder un comando si Kafka falla | Una actividad que publica: si Kafka falla, Temporal la reintenta |
+| Respuestas duplicadas o fuera de orden (S7, S8) | Inbox (`processed_messages`) y comparar con el estado | Si nadie espera esa respuesta, se ignora |
+| Cancelar (S11) | `cancel()` con lock de la fila | Un **update** con validador: después del pivote responde `409` y no queda nada en la historia |
+| Ver una saga | `SELECT` | Una **query** al workflow |
+| Se cae `orders` (S10) | Al volver, el scheduler encuentra la saga en la tabla | Al volver, el worker vuelve a ejecutar `run()` y Temporal le entrega los resultados ya guardados, sin repetir los pasos |
+
+Esa última fila explica la regla de oro de un workflow: el código tiene que ser **determinista**, porque Temporal lo vuelve a ejecutar para reconstruir el estado. Nada de `Instant.now()`, `UUID.randomUUID()` ni llamadas de red dentro de `run()`: para eso están `Workflow.currentTimeMillis()` y las actividades. Por lo mismo, los plazos viajan en el pedido ([`SagaOrder`](services/orders-temporal/src/main/java/com/mercadoinventos/orders/SagaOrder.java)) y no se leen de la configuración.
+
+Los tests ([`OrderSagaWorkflowTest`](services/orders-temporal/src/test/java/com/mercadoinventos/orders/OrderSagaWorkflowTest.java)) corren la matriz contra un servidor de Temporal **en memoria** con participantes falsos: sin Docker ni Kafka, en unos 20 s.
+
+### Lo que apareció al probarla
+
+1. **No es menos código: es otro código.** La lógica de la saga ocupa 265 líneas: el workflow y sus interfaces, sin contar comentarios. El orquestador hecho a mano ocupa 399, más tres tablas. Pero los participantes siguen hablando por Kafka, y el puente que publica un comando y espera su respuesta ([`CommandChannel`](services/orders-temporal/src/main/java/com/mercadoinventos/orders/CommandChannel.java), [`KafkaParticipants`](services/orders-temporal/src/main/java/com/mercadoinventos/orders/KafkaParticipants.java) y [`Replies`](services/orders-temporal/src/main/java/com/mercadoinventos/orders/Replies.java)) suma 195 líneas. Temporal rinde más cuando los participantes son **workers de Temporal**: entonces el puente desaparece (ver el ejercicio).
+2. **Quién espera qué respuesta vive en memoria.** La respuesta trae el id del pedido y su tipo, pero no a qué intento responde. Si `orders` se cae, la espera se pierde. No pasa nada grave: el intento vence, Temporal lo repite, y los participantes, que son idempotentes, responden otra vez. Con **varias réplicas** de `orders`, en cambio, no alcanza: una respuesta podría llegar a la réplica que no la espera. El comando tendría que llevar un id de correlación que el participante devuelva.
+3. **Entre un intento y el siguiente, nadie espera** (1 s). Una respuesta que cae justo ahí se ignora, y el intento siguiente la vuelve a pedir. En el caso S13 se ve un `PaymentRefunded` ignorado que se confirma en el intento siguiente.
+4. **El workflow no se entera de los reintentos.** Temporal reintenta la actividad por su cuenta. Para que la UI del lab muestre `⏱ Sin respuesta en 5s: Temporal reenvía ChargePayment (intento 2 de 3)`, la actividad avisa al workflow con una **señal**. En la UI de Temporal se ve sin eso, en *Pending Activities*.
+5. **Una saga terminada no recibe señales.** Una respuesta que llega después del final (S13, cuando pagos vuelve) queda solo en el log de `orders`. El orquestador hecho a mano también la anotaba en la línea de tiempo.
+6. **La extensión de Quarkiverse.** La 4.x pide Quarkus 4, así que se usa la 1.0.2, que funciona con el Quarkus 3.40 de la guía. Además registra cada clase de actividades una vez **por cada interfaz** que implementa. Con una sola clase para los tres participantes, Temporal rechazó `ReleaseStock` por repetido: por eso hay una clase por participante.
+7. **Temporal también se puede caer.** Mientras no está, la API de `orders` no responde y no arrancan sagas nuevas, pero las que estaban en curso no se pierden. Probado con pagos lento: la saga en `CHARGING`, `docker compose stop temporal`, 10 s, `docker compose start temporal` → `APPROVED`. Su historia vive en el volumen `temporal-data`.
+
+### Rómpela
+
+Además de la matriz de arriba:
+
+1. **Temporal caído a mitad de una saga.** Pagos **Lento (8 s)**, lanza S1, y mientras dice *Cobrando*: `docker compose stop temporal`. Espera 10 s y `docker compose start temporal`. La saga sigue donde estaba (punto 7).
+2. **La historia de S10.** Repite S10 (`docker compose stop orders` a mitad del cobro) y abre la saga con `temporal workflow show`. Entre el `ActivityTaskScheduled` del cobro y la vuelta de `orders` no hay **ningún** evento: mientras espera, la saga no ocupa nada. El intento que se perdió con la caída tampoco aparece aparte. Con `--output json`, el `ActivityTaskStarted` del intento que sí terminó dice `attempt: 2` y `lastFailure: activity StartToClose timeout`.
+3. **Cancelar tarde.** `curl -X POST localhost:8102/api/orders/<id>/cancel` cuando la saga ya pasó el pivote: `409`. Con `temporal workflow show`, comprueba que ese intento no quedó en la historia: lo rechazó el validador antes de entrar.
+
+### Costo y cuándo NO usarla
+
+- **Un servidor más.** El de este lab (`start-dev`) es de desarrollo: un proceso con SQLite. En prod hace falta un clúster con su base de datos (Postgres, Cassandra) o Temporal Cloud.
+- **Un modelo nuevo que aprender:** determinismo, versionado de workflows (cambiar `run()` con sagas en curso exige `Workflow.getVersion`) y el tamaño de la historia en sagas muy largas.
+- **Conviene** con muchas sagas, con flujos largos (horas o días, con timers que sobreviven a cualquier caída) o si el equipo ya opera Temporal. Para una saga de tres pasos, el orquestador hecho a mano es suficiente y más transparente.
+
+### Ejercicio
+
+Haz que **pagos** sea un worker de Temporal: que tome sus actividades de su propia cola de tareas (`payments`), y que el workflow las llame con `ActivityOptions.setTaskQueue("payments")`.
+
+- ¿Qué parte del puente con Kafka desaparece para pagos? ¿Sigue haciendo falta el topic `payments.commands`?
+- ¿Quién hace ahora la reconciliación de S6 (un cobro repetido)?
+
 ## Para profundizar
 
 - Chris Richardson, *Microservices Patterns*, cap. 4: sagas orquestadas.
 - Bernd Ruecker, *Practical Process Automation* (O'Reilly): orquestación vs. coreografía en la práctica.
 - [Temporal](https://temporal.io/) y [Camunda](https://camunda.com/): motores de workflow durables.
+- [Temporal Java SDK](https://github.com/temporalio/sdk-java) y la [extensión de Quarkus](https://github.com/quarkiverse/quarkus-temporal), en GitHub.
