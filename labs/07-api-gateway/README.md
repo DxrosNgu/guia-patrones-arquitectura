@@ -43,6 +43,8 @@ El gateway hace cuatro cosas antes de que una petición llegue a un servicio:
 
 Y una de *Gateway Offloading*: **CORS** se configura una sola vez en el gateway (`CORS_ORIGINS`), no en cada servicio. Es la misma idea del lab 01, pero centralizada.
 
+**Un detalle de Docker:** el gateway recuerda la IP de cada servicio solo 10 s ([`UpstreamDnsConfig.java`](gateway/src/main/java/com/mercadoinventos/gateway/UpstreamDnsConfig.java)). Su cliente HTTP (Reactor Netty) respeta el TTL del DNS de Docker, que es de 600 s: sin ese ajuste, si recreas `catalog` y el contenedor nuevo recibe otra IP, el gateway responde `500` durante unos 10 minutos. El problema apareció en el lab 22, al juntar todo, y se trajo de vuelta aquí.
+
 ### El token viaja hasta el servicio
 
 El gateway **no consume** el token: lo reenvía tal cual. `orders` lo valida **otra vez** con `quarkus-oidc` ([`application.properties`](services/orders/src/main/resources/application.properties)) y aplica `@RolesAllowed("buyer")` ([`OrderResource.java`](services/orders/src/main/java/com/mercadoinventos/orders/OrderResource.java)). Esto es **defensa en profundidad**: si alguien llega a `orders` sin pasar por el gateway (un error de red, otro servicio comprometido), igual lo frena.

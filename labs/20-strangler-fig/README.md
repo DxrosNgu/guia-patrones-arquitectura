@@ -133,6 +133,8 @@ Para esto hubo que **tocar el legado**: los endpoints `/internal/orders` y la co
 
 El cliente solo debería usar los gateways (8080 y 8081). Los demás puertos están publicados para mirar adentro.
 
+Los gateways recuerdan la IP de cada servicio solo 10 s ([`UpstreamDnsConfig.java`](gateway/src/main/java/com/mercadoinventos/gateway/UpstreamDnsConfig.java)). Reactor Netty respeta el TTL del DNS de Docker (600 s): sin ese ajuste, un `legacy-shop` o un `orders` recreado con otra IP dejaría al gateway llamando a la vieja durante unos 10 minutos. Apareció en el lab 22 y se trajo aquí.
+
 ## Levántalo
 
 ```bash

@@ -74,9 +74,9 @@ flowchart LR
 | Python: proveedores de trazas, métricas y logs | [`telemetry.py`](services/inventory/app/telemetry.py) |
 | **Continuar la traza desde un mensaje de Kafka** | [`consumer.py`](services/inventory/app/consumer.py) (`context_from_kafka_headers` + span `CONSUMER`) |
 | Métrica de negocio `inventory.reservations` | [`telemetry.py`](services/inventory/app/telemetry.py) y [`events.py`](services/inventory/app/events.py) |
+| Liveness vs. readiness | [`health.py`](services/inventory/app/health.py) |
 
 **¿A mano o automático?** La extensión de Quarkus instrumenta todo lo técnico sin código; en Python este lab configura el SDK a mano para que se vea cada pieza. [`docs/instrumentacion-manual-vs-automatica.md`](docs/instrumentacion-manual-vs-automatica.md) compara las dos formas en Python, Quarkus y Spring Boot, con los errores típicos de cada una.
-| Liveness vs. readiness | [`health.py`](services/inventory/app/health.py) |
 
 ## Levántalo
 
@@ -133,6 +133,7 @@ Para limpiar: `docker compose down -v`.
 
 - **La primera petición después de arrancar el gateway tardó 361 ms**, y 290 de ellos fueron **dentro del gateway**, antes de reenviar: la JVM recién arrancada (clases que se cargan, código que todavía no se compiló). Las siguientes tardaron unos 47 ms. Sin el span del gateway, esos 290 ms no aparecían en ninguna traza.
 - **Spans repetidos.** En 2 de las primeras 3 trazas que pasaron por el gateway, Grafana mostró 26 spans donde había 19: los de `orders`, dos veces, con el **mismo** `spanId`. No se repitió en las más de 30 trazas siguientes, ni reiniciando todo con `down -v`, y un colector intermedio de diagnóstico mostró que `orders` envía cada span una sola vez. La telemetría viaja *at-least-once*: un reintento entre el exportador, el colector y Tempo (una respuesta que llega tarde aunque el dato se haya guardado) duplica un lote. Si lo ves, la señal es esa: el mismo `spanId` dos veces. Los backends suelen deduplicar al compactar.
+- **El gateway recordaba IPs viejas durante 10 minutos** (apareció en el lab 22 y se corrigió también aquí). Reactor Netty, el cliente HTTP del gateway, respeta el TTL del DNS de Docker (600 s). Si recreas `orders` y el contenedor nuevo recibe otra IP, el gateway sigue llamando a la vieja: `500` con `Connection refused`. [`UpstreamDnsConfig.java`](gateway/src/main/java/com/mercadoinventos/gateway/UpstreamDnsConfig.java) baja la caché a 10 s.
 
 ## ¿Qué cambia en dev y prod?
 
