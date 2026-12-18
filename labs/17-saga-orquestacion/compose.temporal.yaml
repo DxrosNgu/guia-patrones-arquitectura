@@ -1,0 +1,46 @@
+# ─────────────────────────────────────────────────────────────────────────
+# Lab 17 · variante con Temporal: el MISMO lab, con otro orquestador.
+#
+#   export COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.temporal.yaml
+#   docker compose up --build -d     → http://localhost:3000 (UI del lab)
+#                                       http://localhost:8233 (UI de Temporal)
+#   ./smoke.sh                        → la misma prueba, ahora contra Temporal
+#   unset COMPOSE_FILE                → de vuelta al orquestador hecho a mano
+#
+# Inventario, pagos, envíos, Kafka y la UI NO cambian. orders pasa a ser un
+# worker de Temporal (services/orders-temporal): la saga es un workflow, y
+# Temporal guarda su estado, sus plazos y sus reintentos. orders ya no usa
+# Postgres (los participantes sí).
+# ─────────────────────────────────────────────────────────────────────────
+services:
+  temporal:
+    image: temporalio/temporal:1.8.2
+    # Servidor de DESARROLLO: un solo proceso, con SQLite y la UI web. En prod se usa Temporal Cloud o el
+    # servidor con Postgres/Cassandra en varios nodos.
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--ui-port", "8233",
+              "--db-filename", "/home/temporal/temporal.db"]
+    volumes:
+      # La historia de las sagas sobrevive a un reinicio de Temporal (y de orders).
+      - temporal-data:/home/temporal
+    ports: ["8233:8233"]
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  orders:
+    build: ./services/orders-temporal
+    image: mercado/lab17-orders-temporal:1.0.0
+    environment: !override
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TEMPORAL_TARGET: temporal:7233
+      # Los mismos plazos que el orquestador hecho a mano.
+      SAGA_STEP_TIMEOUT: ${SAGA_STEP_TIMEOUT:-5s}
+      SAGA_MAX_ATTEMPTS: ${SAGA_MAX_ATTEMPTS:-3}
+    depends_on:
+      temporal:
+        condition: service_healthy
+
+volumes:
+  temporal-data:

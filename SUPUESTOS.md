@@ -214,8 +214,12 @@ En los README aparece otro símbolo, ⚠️: marca una **simplificación conscie
 
 - **L17-1 🟢 El orquestador vive dentro de `orders`**, como en el libro de Richardson, y no en un servicio `order-saga` aparte (como decía el plan). Es un servicio menos y el flujo sigue en un solo archivo.
 - **L17-2 🟢 Timeouts:** 5 s por paso y 3 intentos antes del pivote. Después del pivote y en las compensaciones se reintenta para siempre. Todo es configurable (`SAGA_STEP_TIMEOUT`, `SAGA_MAX_ATTEMPTS`).
-- **L17-3 🟡 Temporal no está implementado:** solo aparece en el README como alternativa y ejercicio avanzado.
-  **Pregunta:** ¿quieres una variante con Temporal?
+- **L17-3 ✅ Variante con Temporal** (tu respuesta: "si no requiere un cambio complejo"). Es un overlay (`compose.temporal.yaml`) que cambia **solo** `orders` por `services/orders-temporal` y agrega el servidor de desarrollo de Temporal. Participantes, topics, UI y `smoke.sh` son los mismos, y el mismo `smoke.sh` pasa contra las dos versiones.
+- **L17-5 🟢 Los participantes siguen hablando por Kafka.** Cada actividad publica el comando y espera la respuesta. Quién espera qué vive en memoria: alcanza con una réplica de `orders`, y si se cae, Temporal repite el intento. Pasar los participantes a workers de Temporal habría cambiado los cuatro servicios; quedó como ejercicio.
+- **L17-6 🟢 Extensión `quarkus-temporal` 1.0.2** (la línea para Quarkus 3; la 4.x pide Quarkus 4), con el SDK de Temporal 1.40.
+- **L17-7 🟢 Servidor de desarrollo de Temporal** (`temporal server start-dev`, SQLite en un volumen) y no el clúster con Postgres: un contenedor en vez de tres. El README dice qué cambia en prod.
+- **L17-8 🟡 La UI de Temporal queda en blanco en el Chromium con el que probé** (versiones 2.42 a 2.50): su CSP bloquea sus propios scripts. El README enseña la CLI, que muestra lo mismo, y avisa del problema.
+  **Pregunta:** ¿puedes abrir http://localhost:8233 en tu navegador con la variante levantada y decirme si se ve? Si se ve, quito el aviso.
 - **L17-4 ✅ Frontends en TypeScript** (tu respuesta S-06): los de los labs 01, 16 y 17 ya están migrados.
 
 ### Lab 18 · Event Sourcing

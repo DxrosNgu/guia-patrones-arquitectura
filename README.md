@@ -94,7 +94,7 @@ En Java, **Quarkus es la opción por defecto**. Spring entra solo cuando Quarkus
 | API Gateway (labs 07, 10, 20 y 22) | **Spring Cloud Gateway** (Spring Boot 4) | Quarkus no ofrece un gateway equivalente: enrutamiento declarativo, filtros, rate limiting y enrutamiento por pesos. |
 | Verificación de módulos (lab 04) | Quarkus + ArchUnit | El equivalente en Spring sería Spring Modulith. ArchUnit cubre lo necesario, así que no hace falta cambiar. |
 | Service discovery (lab 08) | Quarkus + SmallRye Stork | Stork soporta Consul y Eureka, así que no hace falta Spring Cloud. |
-| Saga con motor de workflows (lab 17, opcional) | Quarkus + Temporal (extensión de Quarkiverse) | Sin limitación. |
+| Saga con motor de workflows ([lab 17, variante](labs/17-saga-orquestacion/#variante-la-misma-saga-con-temporal)) | Quarkus + Temporal (extensión de Quarkiverse 1.0.2, la de Quarkus 3) | Sin limitación. |
 
 ### Convención de idioma
 
@@ -336,7 +336,7 @@ flowchart TD
 | [14](labs/14-cqrs/) | CQRS | El modelo de escritura no sirve para consultar | Historial de pedidos con datos de 3 servicios | Quarkus · FastAPI · React | Kafka · MongoDB | ✅ |
 | [15](labs/15-transactional-outbox/) | Transactional Outbox · Polling Publisher · Log Tailing | Guardar y publicar no es atómico | Pedido creado sin su evento | Quarkus | Kafka · Debezium | ✅ |
 | [16](labs/16-saga-coreografia/) | Saga (coreografía) | Una transacción de negocio entre 4 BD | Flujo de compra completo con compensaciones | Quarkus · FastAPI · React | Kafka | ✅ |
-| [17](labs/17-saga-orquestacion/) | Saga (orquestación) | Lo mismo, con el flujo explícito y visible | El mismo flujo con orquestador | Quarkus · FastAPI · React | Kafka | ✅ |
+| [17](labs/17-saga-orquestacion/) | Saga (orquestación) | Lo mismo, con el flujo explícito y visible | El mismo flujo con orquestador | Quarkus · FastAPI · React | Kafka · Temporal (variante) | ✅ |
 | [18](labs/18-event-sourcing/) | Event Sourcing | El estado actual pierde la historia | Monedero cuyo saldo se deriva de eventos | Quarkus | — | ✅ |
 | [19](labs/19-anti-corruption-layer/) | Anti-Corruption Layer | El modelo de un legado contamina el tuyo | Integración con un transportista legado (XML) | FastAPI | — | ✅ |
 | [20](labs/20-strangler-fig/) | Strangler Fig | Reescribir todo de una vez falla | Migrar la tienda legada ruta por ruta | Spring Cloud Gateway · Quarkus · FastAPI | — | ✅ |
@@ -612,7 +612,7 @@ PostgreSQL está en todos los labs, así que no figura en la columna *Infra extr
 - **Patrones:** Saga · Orchestration · Saga Execution Coordinator · Command/Reply Channels.
 - **Problema:** en la coreografía, el flujo completo no está escrito en ningún lugar. A medida que se agregan pasos, es difícil de seguir y de cambiar.
 - **Caso:** el mismo flujo de compra, coordinado por un orquestador que vive dentro de `orders` (Quarkus). Es una **máquina de estados persistida**: una tabla `saga_instance` guarda el paso actual y los datos. El orquestador envía comandos (`ReserveStock`, `ChargePayment`, `ScheduleShipment`) y espera las respuestas. Maneja timeouts y se reanuda después de una caída.
-- **Extensión opcional:** el mismo orquestador construido con **Temporal**, un motor de workflows durables, para comparar una saga hecha a mano con una construida sobre un motor.
+- **Variante con Temporal** ([ir](labs/17-saga-orquestacion/#variante-la-misma-saga-con-temporal)): el mismo orquestador como workflow de **Temporal**, un motor de workflows durables. Cambia solo `orders`; los participantes, la UI y el `smoke.sh` son los mismos, para comparar una saga hecha a mano con una construida sobre un motor.
 - **Rómpelo:** la misma matriz de casos que el lab 16, para comparar cómo responde cada estilo.
 
 **Coreografía vs. orquestación**
@@ -756,7 +756,7 @@ Los patrones anteriores se aplican dentro de **estilos** de arquitectura más am
 - Keycloak como proveedor de identidad (lab 07).
 - Grafana LGTM para observabilidad.
 - MongoDB como read store en CQRS (lab 14).
-- Temporal como extensión opcional del lab 17.
+- Temporal como variante opcional del lab 17 (✅ hecha).
 - Estructura del repositorio: labs independientes con bloques de infraestructura compartidos en `infra/`.
 
 **Fuera de alcance:**

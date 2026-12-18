@@ -1,4 +1,5 @@
 ### Lab 17 · Saga por orquestación
+# Sirve igual para la variante con Temporal (compose.temporal.yaml): la API es la misma.
 @orders = http://localhost:8102
 
 ### S1 · Camino feliz

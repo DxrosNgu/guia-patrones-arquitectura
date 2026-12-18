@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prueba de humo del lab 17: los casos de la matriz, ahora con un orquestador.
 # Pensada para un lab recién levantado (docker compose down -v && docker compose up -d).
+# Sirve igual para la variante con Temporal: export COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.temporal.yaml
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -67,7 +68,7 @@ payments_delay 8000
 ID=$(place INV-001 1 49.90); wait_state "$ID" CHARGING
 stop orders; sleep 12; start orders
 payments_delay 0; wait_state "$ID" APPROVED 60
-ok "S10 el orquestador se cae a mitad → al volver retoma desde saga_instance → APPROVED"
+ok "S10 el orquestador se cae a mitad → al volver retoma donde estaba (saga_instance o la historia de Temporal) → APPROVED"
 
 payments_delay 8000
 before=$(stock INV-001)
