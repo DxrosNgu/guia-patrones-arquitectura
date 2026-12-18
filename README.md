@@ -6,9 +6,7 @@
 **Stack:** Quarkus 3.40 (Java 25) · FastAPI (Python 3.13 + uv) · React 19 + TypeScript · Kafka 4 · PostgreSQL 17 · Redis 8 · Docker Compose
 
 > [!NOTE]
-> **Estado: en construcción.** Los laboratorios se publican uno a uno; la columna **Estado** del [catálogo](#6-catálogo-de-patrones-y-casos) dice cuáles ya puedes levantar. Las decisiones tomadas sin consultar al autor están en [`SUPUESTOS.md`](SUPUESTOS.md).
->
-> Leyenda: 🗓️ Planificado · 🚧 En construcción · ✅ Listo
+> **Estado: los 22 labs están listos** (✅ en el [catálogo](#6-catálogo-de-patrones-y-casos)). Cada uno se levanta con `docker compose up` y trae tests, `smoke.sh` y `requests.http`. Las decisiones tomadas sin consultar al autor están en [`SUPUESTOS.md`](SUPUESTOS.md).
 
 ---
 
