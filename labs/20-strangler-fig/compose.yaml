@@ -2,12 +2,14 @@
 # Lab 20 · Strangler Fig
 #
 #   docker compose up --build -d
-#   curl -X PUT localhost:8080/admin/migration/stage/3      → etapas 1 a 5, en caliente
+#   curl -X PUT localhost:8080/admin/migration/stage/3      → etapas 1 a 5, en caliente (las 2 réplicas)
 #   curl -X PUT localhost:8080/admin/migration -H 'Content-Type: application/json' -d '{"ordersToNewPercent":0}'   → rollback
 #
-#   cliente ─▶ gateway (Spring Cloud Gateway) ─┬─▶ legacy-shop (FastAPI, el monolito)
-#                                               ├─▶ catalog (Quarkus, nuevo)
-#                                               └─▶ orders  (Quarkus, nuevo) ◀── sincroniza ──▶ legacy-shop
+#   MIGRATION_SOURCE=file docker compose up -d gateway-1 gateway-2   → opción B: el estado sale de config/migration.json
+#
+#   cliente ─▶ gateway ×2 (Spring Cloud Gateway) ─┬─▶ legacy-shop (FastAPI, el monolito)
+#                                                  ├─▶ catalog (Quarkus, nuevo)
+#                                                  └─▶ orders  (Quarkus, nuevo) ◀── sincroniza ──▶ legacy-shop
 # ─────────────────────────────────────────────────────────────────────────
 name: lab20-strangler-fig
 
@@ -53,13 +55,37 @@ services:
       catalog:
         condition: service_healthy
 
-  gateway:
+  # El estado de la migración (opción A): una clave en el almacén clave-valor de Consul que comparten
+  # las dos réplicas del gateway. UI: http://localhost:8500/ui/dc1/kv/mercado/strangler-fig/migration/edit
+  consul:
+    image: hashicorp/consul:2.1.0
+    # Modo desarrollo: un solo nodo, en memoria (ver lab 08). En prod son 3 o 5 servidores.
+    command: ["agent", "-dev", "-client=0.0.0.0", "-ui"]
+    healthcheck:
+      test: ["CMD", "consul", "members"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # DOS réplicas del mismo gateway (puertos 8080 y 8081): cambiar la etapa en una cambia las dos,
+  # porque el estado no vive en ellas. Con MIGRATION_SOURCE=memory, cada una tendría el suyo.
+  gateway-1: &gateway
     build: ./gateway
     image: mercado/lab20-gateway:1.0.0
     environment:
       LEGACY_URL: http://legacy-shop:8000
       CATALOG_URL: http://catalog:8080
       ORDERS_URL: http://orders:8080
+      MIGRATION_SOURCE: ${MIGRATION_SOURCE:-consul}   # consul (opción A) · file (opción B) · memory
+      CONSUL_URL: http://consul:8500
+      MIGRATION_FILE: /config/migration.json
+    volumes:
+      # Opción B: el estado se cambia editando config/migration.json en tu máquina.
+      - ./config:/config:ro
     depends_on:
       legacy-shop:
         condition: service_healthy
+      consul:
+        condition: service_healthy
+
+  gateway-2: *gateway
