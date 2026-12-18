@@ -1,0 +1,190 @@
+# ─────────────────────────────────────────────────────────────────────────
+# Lab 22 · Proyecto integrador: Mercado de Inventos completo
+#
+#   docker compose up --build -d          → http://localhost:3000 (entra como ana / ana)
+#   Grafana: http://localhost:3001 · Keycloak: http://localhost:8180 · Kafka UI: http://localhost:8090
+#
+#   navegador ─▶ frontend (nginx) ─▶ gateway ─┬─▶ orders ─(saga por Kafka)─▶ inventory · payments · shipping
+#       │           login PKCE        JWT      │     └─ orders.events ─▶ history-projector ─▶ MongoDB
+#       └────────────▶ Keycloak                └─▶ history-api (lado de lectura, CQRS)
+#
+# Necesita ~8 GB de RAM libres para Docker (Kafka, Keycloak, Grafana LGTM, 3 JVM y 5 servicios Python).
+# ─────────────────────────────────────────────────────────────────────────
+name: lab22-integrador
+
+include:
+  - ../../infra/postgres.yaml
+  - ../../infra/kafka.yaml
+  - ../../infra/mongodb.yaml
+  - ../../infra/redis.yaml
+  - ../../infra/keycloak.yaml
+  - ../../infra/observability.yaml
+
+x-after-kafka: &after-kafka
+  postgres:
+    condition: service_healthy
+  kafka-init:
+    condition: service_completed_successfully
+
+# ./shared del lab 22: el saga_kit con trazas (Python) y el entrypoint *_FILE (todos los servicios).
+x-shared-build: &shared-build
+  additional_contexts:
+    shared: ./shared
+
+x-oidc: &oidc
+  # Cómo llega este contenedor a Keycloak (red interna)...
+  OIDC_SERVER_URL: http://keycloak:8080/realms/mercado
+  # ...y el "iss" que trae el token: la URL PÚBLICA de Keycloak, que cambia en cada ambiente.
+  OIDC_ISSUER: http://localhost:${KEYCLOAK_PORT:-8180}/realms/mercado
+
+services:
+  # Comandos de la saga (uno por participante), sus respuestas, y los eventos de DOMINIO de pedidos.
+  kafka-init:
+    image: apache/kafka:4.3.2
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for topic in inventory.commands payments.commands shipping.commands saga.replies orders.events; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic $$topic --partitions 3 --replication-factor 1
+        done
+
+  # ── Escritura: la saga ──────────────────────────────────────────────────
+  orders:
+    build:
+      context: ./services/orders
+      <<: *shared-build
+    image: mercado/lab22-orders:1.0.0
+    environment:
+      <<: *oidc
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/orders
+      QUARKUS_DATASOURCE_USERNAME: orders
+      QUARKUS_DATASOURCE_PASSWORD: ${ORDERS_DB_PASSWORD:-orders}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on:
+      <<: *after-kafka
+      keycloak:
+        condition: service_healthy
+
+  inventory:
+    build:
+      context: ./services/inventory
+      <<: *shared-build
+    image: mercado/lab22-inventory:1.0.0
+    environment:
+      DATABASE_URL: postgresql+psycopg://inventory:${INVENTORY_DB_PASSWORD:-inventory}@postgres:5432/inventory
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on: *after-kafka
+
+  payments:
+    build:
+      context: ./services/payments
+      <<: *shared-build
+    image: mercado/lab22-payments:1.0.0
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/payments
+      QUARKUS_DATASOURCE_USERNAME: payments
+      QUARKUS_DATASOURCE_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
+      PROVIDER_URL: http://payment-provider:8000
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4317
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on: *after-kafka
+
+  shipping:
+    build:
+      context: ./services/shipping
+      <<: *shared-build
+    image: mercado/lab22-shipping:1.0.0
+    environment:
+      DATABASE_URL: postgresql+psycopg://shipping:${SHIPPING_DB_PASSWORD:-shipping}@postgres:5432/shipping
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CARRIER_MODE: ${CARRIER_MODE:-ok}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    depends_on: *after-kafka
+
+  # La pasarela de pagos EXTERNA (simulada, la del lab 11). No es nuestra: no aparece en nuestras trazas.
+  payment-provider:
+    build: ./services/payment-provider
+    image: mercado/lab22-payment-provider:1.0.0
+
+  # ── Lectura: el historial (CQRS) ────────────────────────────────────────
+  history-projector:
+    build:
+      context: ./services/order-history
+      <<: *shared-build
+    image: mercado/lab22-order-history:1.0.0
+    command: ["python", "-m", "app.projector"]
+    environment:
+      MONGO_URL: mongodb://mongodb:27017
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  history-api:
+    build:
+      context: ./services/order-history
+      <<: *shared-build
+    image: mercado/lab22-order-history:1.0.0
+    environment:
+      MONGO_URL: mongodb://mongodb:27017
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  # ── El borde ────────────────────────────────────────────────────────────
+  gateway:
+    build: ./gateway
+    image: mercado/lab22-gateway:1.0.0
+    environment:
+      ORDERS_URL: http://orders:8080
+      HISTORY_URL: http://history-api:8000
+      JWK_SET_URI: http://keycloak:8080/realms/mercado/protocol/openid-connect/certs
+      JWT_ISSUER: http://localhost:${KEYCLOAK_PORT:-8180}/realms/mercado
+      REDIS_HOST: redis
+      CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-3000}
+      OTEL_SERVICE_NAME: gateway
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
+      # El gateway es la RAÍZ de cada traza: decide aquí si se guarda y la decisión viaja en el
+      # traceparent (flag 01/00) hasta el último servicio. Local y dev: todas; prod: una fracción.
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${TRACE_SAMPLE_RATIO:-1.0}
+    depends_on:
+      redis:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+      history-api:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    image: mercado/lab22-frontend:1.0.0
+    environment:
+      # Lo que la SPA necesita saber de ESTE ambiente; nginx lo sirve en /config.json.
+      OIDC_AUTHORITY: http://localhost:${KEYCLOAK_PORT:-8180}/realms/mercado
+      OIDC_ORIGIN: http://localhost:${KEYCLOAK_PORT:-8180}
+      GRAFANA_URL: http://localhost:${GRAFANA_PORT:-3001}
+    depends_on:
+      gateway:
+        condition: service_healthy

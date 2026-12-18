@@ -30,7 +30,7 @@ En los README aparece otro símbolo, ⚠️: marca una **simplificación conscie
 | S-13 ✅ | Licencia | Sin licencia | Sin `LICENSE` |
 | S-14 ✅ | Repos privados en el README | Son privados | Quité la sección que los nombraba |
 | S-15 ✅ | Ramas | Una rama por lab, con su merge | Desde el lab 04, cada cambio va en `lab/NN-nombre` (o `chore/…`, `docs/…`) y se integra a `main` con `git merge --no-ff`, así el historial muestra cada lab. Los labs anteriores ya estaban en `main` y no reescribí su historia |
-| S-16 ✅ | Credenciales | En el repo privado `patrones-arquitectura-credentials` | Tiene los secretos de prod del lab 01, los de dev del lab 01 (`.env.dev.secrets`) y los de prod del lab 05 (`.env.prod.secrets`), con un `instalar.sh` que los copia a tu clon. La guía ignora `*.secrets` y `secrets/*.txt` |
+| S-16 ✅ | Credenciales | En el repo privado `patrones-arquitectura-credentials` | Tiene los secretos de prod del lab 01, los de dev del lab 01 (`.env.dev.secrets`), los de prod del lab 05 (`.env.prod.secrets`) y los de dev y prod del lab 22, con un `instalar.sh` que los copia a tu clon. La guía ignora `*.secrets` y `secrets/*.txt` |
 
 ## Decisiones por laboratorio
 
@@ -260,3 +260,21 @@ En los README aparece otro símbolo, ⚠️: marca una **simplificación conscie
 - **L21-4 🟢 Sin backend:** los productos, el carrito y los pedidos viven en el navegador. El lab trata de la composición de la interfaz; el README dice que cada remoto usaría el BFF de su equipo (lab 09).
 - **L21-5 🟢 La "versión nueva" de pedidos es un argumento de build** (`ORDERS_VERSION=2` agrega "Repetir pedido"). Así el despliegue independiente y el rollback se prueban sin editar código.
 - **L21-6 🟢 El smoke prueba por HTTP** (rutas, caché, remotos caídos). Lo del navegador (React una sola vez, eventos, fallback, despliegue de la v2, el experimento sin singleton) lo verifiqué con Playwright y quedó en capturas. No agregué Playwright como dependencia del lab.
+
+### Lab 22 · Proyecto integrador
+
+- **L22-1 🟢 El lab copia los servicios de los labs 17, 11, 14 y 07**, como el resto de los labs (cada uno es independiente). El kit Python con trazas vive en `labs/22-integrador/shared/`. No toqué el `shared/` de la raíz, que usan los labs 15 a 17 y no propaga el `traceparent` por el outbox.
+- **L22-2 🟢 El catálogo vive en orders** (tabla `products`), no en un servicio aparte. orders pone los precios y el navegador solo manda sku y cantidad. Un servicio de catálogo sería otra JVM sin lógica propia.
+- **L22-3 🟡 Los servicios Python reciben la identidad en `X-User`**, que el gateway pisa con el usuario del token. history-api no valida el JWT: confía en que solo el gateway le llega. En local su puerto está publicado para los experimentos; en dev y prod no. El README lo marca con ⚠️ y nombra la alternativa: validar el JWT también allí.
+- **L22-4 🟡 Los tokens viven en `sessionStorage`** (oidc-client-ts 3.5.0, sin wrapper de React, para que el flujo se vea). Los protegen React, que escapa lo que pinta, y una Content-Security-Policy en nginx. La opción más segura es un BFF con cookie `httpOnly`; el README la explica y no la implementé.
+- **L22-5 🟢 La config del frontend se genera en runtime**: nginx sirve `/config.json` desde su plantilla y variables de entorno. Así la misma imagen sirve en local, dev y prod (con `import.meta.env` habría que compilar una imagen por ambiente).
+- **L22-6 🟢 Stock inicial ajustado**: INV-003 tiene 10 unidades, para que 9 mochilas (1080 > 1000) lleguen a la pasarela y la rechace. INV-006 tiene 8 (antes no estaba en el inventario).
+- **L22-7 🟡 Cambié infraestructura compartida**, con cambios compatibles con los labs anteriores:
+  - `infra/postgres/init/01-databases.sh`: cada usuario toma su contraseña de `/run/secrets/<base>_db_password`, de `<BASE>_DB_PASSWORD` o del nombre de la base. Probé los tres casos y que las contraseñas viejas se rechazan.
+  - El cliente `web` del realm: PKCE S256 obligatorio, y URLs de redirección para 5173 (`npm run dev`), 3100 (dev) y 3200 (prod).
+- **L22-8 🟢 El gateway cachea el DNS 10 s** (`UpstreamDnsConfig`). Reactor Netty respetaba el TTL de 600 s del DNS de Docker y seguía llamando a la IP vieja de un contenedor recreado. Los gateways de los labs 07, 10 y 20 tienen el mismo problema; lo corrijo aparte en esos labs.
+- **L22-9 🟢 Un sampler propio en orders y payments** (`NoRootDbSpans`): una consulta a la base nunca inicia una traza. Sin él, los pollers del outbox llenaban Tempo con un par de trazas huérfanas por segundo.
+- **L22-10 🟢 La saga tarda 5-7 s** (6 saltos por outbox y Kafka). No la optimicé: la web responde 202 y usa read-your-writes. El README explica de dónde sale el tiempo y las opciones (CDC o sondear más seguido).
+- **L22-11 🟢 Prod sigue simplificado** en lo que no es de este lab: Keycloak en `start-dev` (H2 en memoria), MongoDB sin usuario y la pasarela simulada. Los secretos sí van como archivos, el muestreo de trazas baja a 10 %, Grafana pide contraseña y los servicios tienen límites de memoria.
+- **L22-12 🟢 Grafana lee su contraseña con `$__file{...}`**: `GF_SECURITY_ADMIN_PASSWORD__FILE`, que documenta Grafana, no tuvo efecto en la 13.3 (lo probé aislado).
+- **L22-13 🟢 El smoke pide los tokens con *direct grant*** (el cliente `web` lo permite para scripts). El login real del navegador (PKCE, carrito que sobrevive a la redirección, logout, beto con 403) lo verifiqué con Playwright en local y en dev; quedó en capturas.

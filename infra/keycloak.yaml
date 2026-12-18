@@ -1,8 +1,8 @@
 # Keycloak: el servidor de identidad (OpenID Connect). Emite y firma los tokens del realm "mercado".
 #
-# Hoy lo usa el lab 07 (API Gateway); el lab 22 (integrador) también lo va a usar.
-# Si solo lo usara el lab 07, podría vivir dentro de labs/07-api-gateway/compose.yaml (así estuvo
-# al principio): un bloque va a infra/ cuando lo comparte más de un lab.
+# Lo usan el lab 07 (API Gateway) y el lab 22 (integrador). Un bloque va a infra/ cuando lo comparte
+# más de un lab; si solo lo usara el lab 07, viviría en labs/07-api-gateway/compose.yaml (así estuvo
+# al principio).
 #
 # ⚠️ start-dev: sin TLS, base H2 en memoria y el usuario admin/admin. Suficiente para aprender.
 #    En prod: "start" con TLS, una base Postgres propia y credenciales desde un secreto.

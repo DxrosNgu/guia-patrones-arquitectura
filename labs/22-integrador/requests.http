@@ -1,0 +1,87 @@
+### Lab 22 · Proyecto integrador
+# Todo entra por la web (nginx → gateway), como en el navegador.
+@web = http://localhost:3000
+@keycloak = http://localhost:8180/realms/mercado
+
+### El catálogo es público (sin token)
+GET {{web}}/api/catalog
+
+### Token de ana (direct grant: SOLO para probar a mano; la web usa Authorization Code + PKCE)
+# @name ana
+POST {{keycloak}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=web&username=ana&password=ana
+
+### Comprar: solo sku y cantidad. El precio lo pone orders; el cliente sale del token.
+# Mira los headers: X-Trace-Id (búscalo en Grafana) y X-RateLimit-Remaining.
+# @name compra
+POST {{web}}/api/orders
+Authorization: Bearer {{ana.response.body.access_token}}
+Content-Type: application/json
+
+{ "items": [{ "sku": "INV-001", "quantity": 2 }, { "sku": "INV-004", "quantity": 1 }] }
+
+### La saga paso a paso (lado de ESCRITURA: orders)
+GET {{web}}/api/orders/{{compra.response.body.id}}
+Authorization: Bearer {{ana.response.body.access_token}}
+
+### Mis pedidos (lado de LECTURA: history-api sobre MongoDB)
+GET {{web}}/api/history
+Authorization: Bearer {{ana.response.body.access_token}}
+
+### Read-your-writes: espera (máx. 8 s) a que la vista tenga la versión 2 (la saga terminó)
+GET {{web}}/api/history/{{compra.response.body.id}}?minVersion=2&waitMs=8000
+Authorization: Bearer {{ana.response.body.access_token}}
+
+### Un X-User falsificado no sirve: el gateway lo reemplaza por el usuario del token
+GET {{web}}/api/history
+Authorization: Bearer {{ana.response.body.access_token}}
+X-User: carla
+
+### 9 mochilas = 1080 > 1000: la pasarela rechaza el cobro y la saga libera el stock
+POST {{web}}/api/orders
+Authorization: Bearer {{ana.response.body.access_token}}
+Content-Type: application/json
+
+{ "items": [{ "sku": "INV-003", "quantity": 9 }] }
+
+### Sin stock (INV-002): REJECTED sin cobrar
+POST {{web}}/api/orders
+Authorization: Bearer {{ana.response.body.access_token}}
+Content-Type: application/json
+
+{ "items": [{ "sku": "INV-002", "quantity": 1 }] }
+
+### Token de beto (no tiene el rol buyer)
+# @name beto
+POST {{keycloak}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=web&username=beto&password=beto
+
+### beto intenta comprar → 403 (lo decide el gateway)
+POST {{web}}/api/orders
+Authorization: Bearer {{beto.response.body.access_token}}
+Content-Type: application/json
+
+{ "items": [{ "sku": "INV-006", "quantity": 1 }] }
+
+### ── La pasarela EXTERNA (simulada, puerto local 8122) ──────────────────
+### Se cae: los cobros fallan, payments reintenta y, si sigue, abre el circuito
+PUT http://localhost:8122/admin/chaos
+Content-Type: application/json
+
+{ "down": true }
+
+### Cuántas peticiones le llegaron (con el circuito abierto deja de subir)
+GET http://localhost:8122/admin/stats
+
+### Vuelve
+PUT http://localhost:8122/admin/chaos
+Content-Type: application/json
+
+{}
+
+### La config que el frontend recibe de ESTE ambiente (la genera nginx al arrancar)
+GET {{web}}/config.json

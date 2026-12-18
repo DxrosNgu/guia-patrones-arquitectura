@@ -1,0 +1,41 @@
+# El navegador solo habla con nginx: sirve la SPA y pasa /api/ al gateway. Nada más.
+#
+# Es una PLANTILLA: al arrancar, la imagen oficial de nginx cambia cada ${VARIABLE} por su valor
+# del entorno (las define el Dockerfile y las sobrescribe compose en cada ambiente). Las variables
+# propias de nginx ($gateway, $uri) quedan intactas porque no hay variables de entorno con ese nombre.
+#
+# ⚠️ resolver: sin él nginx resuelve "gateway" una sola vez al arrancar y, si el contenedor cambia
+# de IP al reiniciarse, sigue mandando tráfico a la vieja (502). Con el DNS de Docker y el destino
+# en una variable, vuelve a resolverlo cada 10 s.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+
+    # Content-Security-Policy: el navegador solo ejecuta scripts de ESTE origen y solo se conecta a
+    # este origen y a Keycloak. Los tokens viven en sessionStorage: si alguien lograra inyectar un
+    # script, la CSP no lo dejaría cargar ni mandar los tokens a otro sitio.
+    add_header Content-Security-Policy "default-src 'self'; connect-src 'self' ${OIDC_ORIGIN}; img-src 'self' data:; style-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+
+    set $gateway ${GATEWAY_URL};
+
+    # Todo /api/ va al gateway: él valida el token, aplica el rate limit y enruta.
+    location /api/ {
+        proxy_pass $gateway;
+    }
+
+    # Lo que cambia entre ambientes, para la SPA (ver src/config.ts). La misma imagen sirve en
+    # local, dev y prod: cambia el entorno del contenedor, no el build.
+    location = /config.json {
+        default_type application/json;
+        add_header Cache-Control no-store;
+        return 200 '{"oidcAuthority":"${OIDC_AUTHORITY}","oidcClientId":"${OIDC_CLIENT_ID}","grafanaUrl":"${GRAFANA_URL}"}';
+    }
+
+    location / {
+        try_files $uri /index.html;
+    }
+}

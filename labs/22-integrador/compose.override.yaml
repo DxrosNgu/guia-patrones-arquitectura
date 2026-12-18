@@ -1,0 +1,15 @@
+# Ambiente LOCAL (Compose lo carga solo). El navegador solo necesita el 3000 (y Keycloak, 8180).
+# Los demás puertos se publican para mirar adentro y para los experimentos.
+services:
+  frontend:
+    ports: ["3000:80"]
+  gateway:
+    ports: ["8080:8080"]
+  orders:
+    ports: ["8102:8080"]
+  history-api:
+    ports: ["8108:8000"]
+  payment-provider:
+    ports: ["8122:8000"]
+  shipping:
+    ports: ["8105:8000"]
