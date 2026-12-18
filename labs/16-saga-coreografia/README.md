@@ -99,6 +99,51 @@ PENDING ──StockReserved──▶ STOCK_RESERVED ──PaymentCompleted──
 - Un evento que **no corresponde** al estado actual se **ignora** y se registra en la línea de tiempo como tal (caso S8).
 - `PENDING` funciona como **semantic lock**: el pedido existe, pero nadie debe tratarlo como confirmado.
 
+### La UI: preguntar cada segundo o que el servidor avise (SSE)
+
+La web pregunta el estado del pedido **cada segundo** (`usePolling` en [`App.tsx`](frontend/src/App.tsx), con `GET /api/orders/{id}`). Es la opción más simple y alcanza para ver la saga avanzar. La alternativa es que el servidor **empuje** cada cambio con *Server-Sent Events* (SSE): una conexión HTTP que queda abierta y por la que el servidor manda un mensaje cada vez que algo cambia. Este lab no lo implementa; así sería:
+
+```mermaid
+sequenceDiagram
+    participant W as Navegador
+    participant O as orders
+    participant K as Kafka
+    W->>O: GET /api/orders/42/events (Accept: text/event-stream)
+    Note over W,O: la conexión queda abierta
+    K->>O: StockReserved (pedido 42)
+    O-->>W: event: order · data: {"status":"STOCK_RESERVED", ...}
+    K->>O: PaymentCompleted (pedido 42)
+    O-->>W: event: order · data: {"status":"PAID", ...}
+```
+
+1. **En `orders` (Quarkus):** un endpoint que devuelve un flujo en lugar de un objeto.
+   ```java
+   @GET
+   @Path("/{id}/events")
+   @Produces(MediaType.SERVER_SENT_EVENTS)
+   public Multi<OrderView> events(@PathParam("id") UUID id) {
+       return updates.forOrder(id);   // un BroadcastProcessor filtrado por pedido
+   }
+   ```
+   Y en `OrderSaga`, después de aplicar cada evento al pedido, publicar el nuevo `OrderView` en ese `BroadcastProcessor`.
+2. **En la web:** `EventSource` en lugar del `setTimeout`.
+   ```ts
+   const source = new EventSource(`/api/orders/${id}/events`)
+   source.onmessage = (e) => setOrder(JSON.parse(e.data))
+   // al desmontar: source.close()
+   ```
+3. **En nginx:** `proxy_buffering off` y un `proxy_read_timeout` largo. Si no, nginx junta los mensajes o corta la conexión a los 60 s.
+
+| | Polling (este lab) | SSE |
+|---|---|---|
+| Cuándo se entera la web | Hasta 1 s después | Al instante |
+| Peticiones | Una por segundo por pantalla abierta, cambie algo o no | Una conexión abierta por pantalla |
+| Código | Un `setTimeout` | Endpoint con `Multi`, un *broadcast* en el servidor, `EventSource`, ajustes de nginx |
+| Con 2 réplicas de `orders` | Funciona igual | La réplica que tiene abierta la conexión puede no ser la que procesó el evento: hace falta repartir el aviso entre réplicas (Redis *pub/sub*, o que cada réplica lea Kafka con su propio *consumer group*) |
+| Si la conexión se corta | La próxima consulta trae el estado | El navegador reconecta solo, pero pueden perderse mensajes: se manda el estado completo, no solo el cambio, o se usa `Last-Event-ID` |
+
+Para ver una saga de segundos, el polling es suficiente y no tiene piezas que puedan fallar. SSE paga cuando hay muchas pantallas abiertas o cuando el atraso de un segundo importa (un tablero en vivo, notificaciones).
+
 ## Levántalo
 
 ```bash

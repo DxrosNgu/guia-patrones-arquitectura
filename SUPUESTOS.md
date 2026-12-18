@@ -204,8 +204,7 @@ En los README aparece otro símbolo, ⚠️: marca una **simplificación conscie
 
 ### Lab 16 · Saga por coreografía
 
-- **L16-1 🟡 La UI consulta cada ~1 s en lugar de usar SSE**, como decía el plan. Es más simple, robusto y suficiente para ver la saga avanzar.
-  **Pregunta:** ¿quieres que lo cambie a SSE (Server-Sent Events) para mostrar push real?
+- **L16-1 ✅ La UI consulta cada ~1 s en lugar de usar SSE.** **Respuesta:** no cambiarlo (SSE es más complejo); solo explicar cómo sería. **Hecho:** el README del lab 16 tiene "La UI: preguntar cada segundo o que el servidor avise (SSE)": un diagrama, el endpoint con `Multi` en Quarkus, `EventSource` en la web, los ajustes de nginx y una tabla comparativa (incluido el problema de tener 2 réplicas).
 - **L16-2 🟢 Kit compartido para los participantes Python de los labs 16 y 17** ([`shared/python/saga_kit`](shared/python/saga_kit)), con outbox, inbox, envelope y consumidor. Los Dockerfiles lo copian con `COPY --from=shared` (S-02). En Java, las 4 clases equivalentes siguen dentro de cada servicio: cada copia tiene su propio paquete (`…orders.saga`, `…payments.saga`), así que cuentan como "otra versión".
 - **L16-3 🟢 Cancelar solo se permite antes del pivote (el cobro).** Después responde `409`. Las carreras entre la cancelación y el cobro se resuelven recordando las cancelaciones en pagos, inventario y envíos.
 - **L16-4 🟢 S6 (timeout del pago) y S13 (participante que nunca responde) quedan para el lab 17:** necesitan un coordinador que mida el tiempo de la saga.
