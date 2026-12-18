@@ -1,0 +1,32 @@
+[project]
+name = "saga-kit"
+version = "1.0.0"
+description = "Kit de mensajería del lab 22: el de los labs 16 y 17 + la traza viaja por la outbox, y la telemetría (OTel)"
+requires-python = ">=3.13"
+dependencies = [
+    "sqlalchemy==2.1.8",
+    "psycopg[binary]==3.3.9",
+    "aiokafka==0.15.0",
+    "opentelemetry-api==1.45.2",
+    "opentelemetry-sdk==1.45.2",
+    "opentelemetry-exporter-otlp-proto-http==1.45.2",
+    "opentelemetry-instrumentation-fastapi==0.66b2",
+    "opentelemetry-instrumentation-sqlalchemy==0.66b2",
+    "opentelemetry-instrumentation-logging==0.66b2",
+    "fastapi==0.163.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "testcontainers[postgres]==4.15.0",
+]
+
+[tool.uv]
+# Los servicios no lo instalan como paquete: lo copian (Docker) o lo ponen en el
+# pythonpath (tests). Así no hace falta publicarlo en ningún registro.
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

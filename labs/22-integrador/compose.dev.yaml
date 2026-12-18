@@ -1,0 +1,75 @@
+# ─────────────────────────────────────────────────────────────────────────
+# Ambiente DEV (el que comparte el equipo; aquí, simulado en tu máquina).
+#
+#   docker compose -f compose.yaml -f compose.dev.yaml --env-file .env.dev --env-file .env.dev.secrets up -d
+#   → http://localhost:3100 (Keycloak en 8280, Grafana en 3101)
+#
+# Qué cambia respecto a local:
+# - Proyecto distinto (`name`): contenedores, volúmenes y red propios.
+# - NO se compila: corre la misma imagen que probaste en local.
+# - Contraseñas de verdad (de .env.dev.secrets, que en la vida real inyecta el pipeline de CI/CD).
+#   `:?` hace que Compose se niegue a arrancar si falta alguna.
+# - Las URL públicas (Keycloak, Grafana, la propia web) son otras: los tokens llevan otro "iss".
+# - Solo se publican los puertos que usa una persona: la web, Keycloak y Grafana.
+# ─────────────────────────────────────────────────────────────────────────
+name: lab22-integrador-dev
+
+x-image-only: &image-only
+  build: !reset null
+  pull_policy: never
+
+services:
+  # ── Infraestructura: solo en la red interna ──────────────────────────────
+  postgres:
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Define POSTGRES_ADMIN_PASSWORD (ver .env.dev.secrets.example)}
+      # El script de init crea cada usuario con SU contraseña (infra/postgres/init/01-databases.sh).
+      ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD:?Define ORDERS_DB_PASSWORD}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Define INVENTORY_DB_PASSWORD}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?Define PAYMENTS_DB_PASSWORD}
+      SHIPPING_DB_PASSWORD: ${SHIPPING_DB_PASSWORD:?Define SHIPPING_DB_PASSWORD}
+  kafka:
+    ports: !reset []
+  kafka-ui:
+    ports: !reset []
+  mongodb:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  keycloak:
+    environment:
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Define KEYCLOAK_ADMIN_PASSWORD}
+  lgtm:
+    ports: !override
+      - "${GRAFANA_PORT:?}:3000"
+
+  # ── Servicios: la imagen de local, otra configuración ────────────────────
+  orders:
+    <<: *image-only
+    environment:
+      QUARKUS_DATASOURCE_PASSWORD: ${ORDERS_DB_PASSWORD:?}
+  inventory:
+    <<: *image-only
+    environment:
+      DATABASE_PASSWORD: ${INVENTORY_DB_PASSWORD:?}
+  payments:
+    <<: *image-only
+    environment:
+      QUARKUS_DATASOURCE_PASSWORD: ${PAYMENTS_DB_PASSWORD:?}
+  shipping:
+    <<: *image-only
+    environment:
+      DATABASE_PASSWORD: ${SHIPPING_DB_PASSWORD:?}
+  payment-provider:
+    <<: *image-only
+  history-projector:
+    <<: *image-only
+  history-api:
+    <<: *image-only
+  gateway:
+    <<: *image-only
+  frontend:
+    <<: *image-only
+    ports:
+      - "${FRONTEND_PORT:?}:80"

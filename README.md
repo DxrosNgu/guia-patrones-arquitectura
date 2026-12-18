@@ -91,7 +91,7 @@ En Java, **Quarkus es la opción por defecto**. Spring entra solo cuando Quarkus
 
 | Necesidad | Decisión | Motivo |
 |---|---|---|
-| API Gateway (labs 07 y 20) | **Spring Cloud Gateway** (Spring Boot 4) | Quarkus no ofrece un gateway equivalente: enrutamiento declarativo, filtros, rate limiting y enrutamiento por pesos. |
+| API Gateway (labs 07, 10, 20 y 22) | **Spring Cloud Gateway** (Spring Boot 4) | Quarkus no ofrece un gateway equivalente: enrutamiento declarativo, filtros, rate limiting y enrutamiento por pesos. |
 | Verificación de módulos (lab 04) | Quarkus + ArchUnit | El equivalente en Spring sería Spring Modulith. ArchUnit cubre lo necesario, así que no hace falta cambiar. |
 | Service discovery (lab 08) | Quarkus + SmallRye Stork | Stork soporta Consul y Eureka, así que no hace falta Spring Cloud. |
 | Saga con motor de workflows (lab 17, opcional) | Quarkus + Temporal (extensión de Quarkiverse) | Sin limitación. |
@@ -341,7 +341,7 @@ flowchart TD
 | [19](labs/19-anti-corruption-layer/) | Anti-Corruption Layer | El modelo de un legado contamina el tuyo | Integración con un transportista legado (XML) | FastAPI | — | ✅ |
 | [20](labs/20-strangler-fig/) | Strangler Fig | Reescribir todo de una vez falla | Migrar la tienda legada ruta por ruta | Spring Cloud Gateway · Quarkus · FastAPI | — | ✅ |
 | [21](labs/21-micro-frontends/) | Micro-frontends | Un frontend, varios equipos | Shell más remotos de catálogo y pedidos | React | — | ✅ |
-| 22 | Proyecto integrador | Decidir qué patrón usar dónde | Todo junto en los 3 ambientes | Todos | Todo | 🗓️ |
+| [22](labs/22-integrador/) | Proyecto integrador | Decidir qué patrón usar dónde | Todo junto en los 3 ambientes | Spring Cloud Gateway · Quarkus · FastAPI · React | Kafka · MongoDB · Redis · Keycloak · Grafana LGTM | ✅ |
 
 PostgreSQL está en todos los labs, así que no figura en la columna *Infra extra*.
 
@@ -714,7 +714,9 @@ Una saga no se aprende solo con el camino feliz. Estos son los casos que reprodu
 
 ### 22 · Proyecto integrador (opcional)
 
-Mercado de Inventos completo: React, gateway, BFF, saga orquestada, outbox, CQRS, observabilidad y resiliencia, levantado en local, dev y prod. Sirve para practicar decisiones: qué patrón usar en cada lugar y, sobre todo, dónde **no** usar ninguno.
+✅ [Ir al lab](labs/22-integrador/)
+
+Mercado de Inventos completo: React con login PKCE, gateway, saga orquestada, outbox, CQRS, observabilidad y resiliencia, levantado en local, dev y prod. Sirve para practicar decisiones: qué patrón usar en cada lugar y, sobre todo, dónde **no** usar ninguno. El BFF, la caché y el event sourcing quedaron fuera **a propósito**, y el README explica por qué.
 
 ---
 
