@@ -20,10 +20,14 @@ class FileSource implements MigrationSource {
 
     private final Path file;
     private final ObjectMapper json;
+    private final FileTime modifiedAtStart;
 
     FileSource(String file, ObjectMapper json) {
         this.file = Path.of(file);
         this.json = json;
+        // La fecha se anota ANTES del primer load(). Si el hilo del watcher la leyera al arrancar, una
+        // edición hecha justo entre el load() y ese momento quedaría como "ya vista" y nunca se aplicaría.
+        this.modifiedAtStart = modified();
     }
 
     @Override
@@ -48,7 +52,7 @@ class FileSource implements MigrationSource {
     @Override
     public void watch(Consumer<Migration> onChange) {
         Thread watcher = new Thread(() -> {
-            FileTime seen = modified();
+            FileTime seen = modifiedAtStart;
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     Thread.sleep(1000);
