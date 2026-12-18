@@ -149,7 +149,7 @@ Para limpiar: `docker compose down -v`.
 ## Costo y cuándo NO usarlo
 
 - **Volumen y costo:** la telemetría puede costar más que los propios servicios si no se muestrea ni se define una retención.
-- **Instrumentación que mantener:** en Python hay que fijarse en la compatibilidad. Construyendo este lab, la instrumentación de SQLAlchemy **no soportaba la 2.1** y se negó a funcionar (de ahí el `sqlalchemy==2.0.x` en [`requirements.txt`](services/inventory/requirements.txt)).
+- **Instrumentación que mantener:** en Python hay que fijarse en la compatibilidad. Construyendo este lab, la instrumentación de SQLAlchemy **no soportaba la 2.1** y se negó a funcionar (de ahí el `sqlalchemy==2.0.x` en [`pyproject.toml`](services/inventory/pyproject.toml)).
 - **Alta cardinalidad:** poner ids de pedido como *labels* de métricas revienta Prometheus. Los ids van en **trazas y logs**; las métricas usan dimensiones acotadas (`status`, `route`).
 
 La observabilidad no es opcional en un sistema distribuido. Lo que sí se elige es **cuánta**: en un monolito pequeño, logs estructurados y un par de métricas bastan.
