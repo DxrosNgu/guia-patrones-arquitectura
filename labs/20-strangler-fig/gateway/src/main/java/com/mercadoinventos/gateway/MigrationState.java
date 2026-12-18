@@ -3,74 +3,70 @@ package com.mercadoinventos.gateway;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicReference;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * El ESTADO DE LA MIGRACIÓN: a dónde va cada ruta. Vive en memoria y se cambia en caliente
- * (PUT /admin/migration), sin reiniciar el gateway ni los servicios.
+ * El estado de la migración que ven las rutas. Una copia local (para decidir cada petición sin ir a la red)
+ * que se mantiene al día con la fuente: memoria, Consul o archivo (ver {@link MigrationSource}).
  */
 @Component
 public class MigrationState {
 
-    public enum Target { LEGACY, NEW }
+    private static final Logger LOG = LoggerFactory.getLogger(MigrationState.class);
 
-    private volatile Target catalog = Target.LEGACY;
-    private volatile int ordersToNewPercent = 0;
-    private volatile boolean legacyEnabled = true;
-    private volatile int stage = 1;
+    private final MigrationSource source;
+    private final AtomicReference<Migration> current;
+
+    MigrationState(MigrationSource source) {
+        this.source = source;
+        this.current = new AtomicReference<>(source.load());
+        LOG.info("Estado de la migración desde {}: {}", source.name(), current.get());
+        source.watch(changed -> {
+            if (!changed.equals(current.getAndSet(changed))) {
+                LOG.info("La migración cambió (fuente {}): {}", source.name(), changed);
+            }
+        });
+    }
 
     /** Las 5 etapas del lab, como atajos. */
-    public synchronized void applyStage(int newStage) {
-        switch (newStage) {
-            case 1 -> set(Target.LEGACY, 0, true);     // proxy transparente
-            case 2 -> set(Target.NEW, 0, true);        // /api/catalog al servicio nuevo
-            case 3 -> set(Target.NEW, 10, true);       // canary: 10 % de /api/orders al nuevo
-            case 4 -> set(Target.NEW, 100, true);      // todo /api/orders al nuevo; el legado solo recibe la sincronización
-            case 5 -> set(Target.NEW, 100, false);     // el legado ya no recibe tráfico: se puede apagar
-            default -> throw new IllegalArgumentException("Las etapas van de 1 a 5");
-        }
-        stage = newStage;
+    public synchronized void applyStage(int stage) {
+        replace(Migration.ofStage(stage));
     }
 
-    public synchronized void update(Target newCatalog, Integer newPercent, Boolean newLegacyEnabled) {
-        set(newCatalog != null ? newCatalog : catalog,
-            newPercent != null ? newPercent : ordersToNewPercent,
-            newLegacyEnabled != null ? newLegacyEnabled : legacyEnabled);
-        stage = 0;   // configuración a mano: ya no es una etapa "de libro"
+    public synchronized void update(Migration.Target catalog, Integer ordersToNewPercent, Boolean legacyEnabled) {
+        replace(current.get().with(catalog, ordersToNewPercent, legacyEnabled));
     }
 
-    private void set(Target newCatalog, int newPercent, boolean newLegacyEnabled) {
-        if (newPercent < 0 || newPercent > 100) {
-            throw new IllegalArgumentException("ordersToNewPercent va de 0 a 100");
-        }
-        if (!newLegacyEnabled && (newCatalog == Target.LEGACY || newPercent < 100)) {
-            throw new IllegalArgumentException("No se puede apagar el legado mientras todavía recibe tráfico");
-        }
-        catalog = newCatalog;
-        ordersToNewPercent = newPercent;
-        legacyEnabled = newLegacyEnabled;
+    private void replace(Migration next) {
+        source.save(next);   // primero afuera: si falla, esta réplica no cambia y las demás tampoco
+        current.set(next);
     }
 
     boolean catalogOnNew() {
-        return catalog == Target.NEW;
+        return current.get().catalog() == Migration.Target.NEW;
     }
 
     /** El canary: cada petición se sortea. Con 10, una de cada diez (en promedio) va al servicio nuevo. */
     boolean orderToNew() {
-        int percent = ordersToNewPercent;
+        int percent = current.get().ordersToNewPercent();
         return percent >= 100 || (percent > 0 && ThreadLocalRandom.current().nextInt(100) < percent);
     }
 
     boolean legacyEnabled() {
-        return legacyEnabled;
+        return current.get().legacyEnabled();
     }
 
     public Map<String, Object> view() {
+        Migration m = current.get();
         Map<String, Object> view = new LinkedHashMap<>();
-        view.put("stage", stage == 0 ? "manual" : stage);
-        view.put("catalog", catalog);
-        view.put("ordersToNewPercent", ordersToNewPercent);
-        view.put("legacyEnabled", legacyEnabled);
+        view.put("stage", m.stage() == 0 ? "manual" : m.stage());
+        view.put("catalog", m.catalog());
+        view.put("ordersToNewPercent", m.ordersToNewPercent());
+        view.put("legacyEnabled", m.legacyEnabled());
+        view.put("source", source.name());
         return view;
     }
 }

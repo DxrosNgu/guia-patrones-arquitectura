@@ -11,6 +11,15 @@ spring:
   application:
     name: gateway
 
+# De dónde sale el estado de la migración (ver MigrationSource):
+#   memory → en este proceso (cada réplica el suyo) · consul → Consul KV (opción A) · file → archivo (opción B)
+migration:
+  source: ${MIGRATION_SOURCE:memory}
+  consul:
+    url: ${CONSUL_URL:http://localhost:8500}
+    key: ${MIGRATION_CONSUL_KEY:mercado/strangler-fig/migration}
+  file: ${MIGRATION_FILE:config/migration.json}
+
 management:
   endpoints:
     web:

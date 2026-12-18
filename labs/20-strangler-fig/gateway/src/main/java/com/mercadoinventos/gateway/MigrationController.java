@@ -12,14 +12,15 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Los mandos de la migración. ⚠️ Sin autenticación: en prod esto va protegido, o el estado sale
- * de la configuración versionada (Git) y no de una API.
+ * Los mandos de la migración. Cambian el estado en la fuente configurada (memoria o Consul); en modo
+ * archivo responden 409, porque ahí el estado se cambia editando el archivo.
+ * ⚠️ Sin autenticación: en prod esto va protegido, o el estado sale de configuración versionada (opción B).
  */
 @RestController
 @RequestMapping("/admin/migration")
 public class MigrationController {
 
-    public record Change(MigrationState.Target catalog, Integer ordersToNewPercent, Boolean legacyEnabled) {
+    public record Change(Migration.Target catalog, Integer ordersToNewPercent, Boolean legacyEnabled) {
     }
 
     private final MigrationState migration;
@@ -43,6 +44,13 @@ public class MigrationController {
     public Map<String, Object> stage(@PathVariable int stage) {
         migration.applyStage(stage);
         return migration.view();
+    }
+
+    /** Modo archivo: el estado no se cambia por API. */
+    @ExceptionHandler(MigrationSource.ReadOnlyException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, String> readOnly(MigrationSource.ReadOnlyException e) {
+        return Map.of("message", e.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

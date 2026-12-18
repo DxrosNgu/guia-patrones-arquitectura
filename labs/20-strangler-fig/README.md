@@ -62,9 +62,38 @@ Poner el gateway como proxy transparente parece no cambiar nada, y por eso suele
     .uri(legacy))
 ```
 
-Los predicados leen [`MigrationState`](gateway/src/main/java/com/mercadoinventos/gateway/MigrationState.java) en **cada** petición, así que cambiar el estado cambia el enrutamiento al instante. El canary sortea cada petición: con 10 %, una de cada diez (en promedio) va al servicio nuevo. Cada respuesta trae dos cabeceras: `X-Route` (qué ruta eligió el gateway) y `X-Served-By` (quién respondió).
+Los predicados leen [`MigrationState`](gateway/src/main/java/com/mercadoinventos/gateway/MigrationState.java) en **cada** petición, así que cambiar el estado cambia el enrutamiento al instante. `MigrationState` es una copia local del estado, para no ir a la red en cada petición, que se mantiene al día con la fuente (ver "Dónde vive el estado de la migración"). El canary sortea cada petición: con 10 %, una de cada diez (en promedio) va al servicio nuevo. Cada respuesta trae dos cabeceras: `X-Route` (qué ruta eligió el gateway) y `X-Served-By` (quién respondió).
 
 > Spring Cloud Gateway trae un predicado `Weight` que reparte por pesos desde la configuración. Aquí se escribió el estado a mano para poder cambiarlo con una petición y para que se vea cómo funciona. Con `Weight`, cambiar los pesos es editar la configuración y refrescar las rutas.
+
+### Dónde vive el estado de la migración
+
+El lab corre **dos réplicas** del gateway (`gateway-1` en el 8080 y `gateway-2` en el 8081), como en prod. Si cada réplica guardara la etapa en su memoria, cambiarla en una dejaría a la otra en la etapa anterior: la mitad del tráfico seguiría yendo al legado. El estado tiene que vivir **afuera**. `MIGRATION_SOURCE` elige dónde ([`MigrationSource`](gateway/src/main/java/com/mercadoinventos/gateway/MigrationSource.java)):
+
+| `MIGRATION_SOURCE` | Dónde vive | Cómo se cambia | Con 2 réplicas |
+|---|---|---|---|
+| **`consul`** (opción A, la de por defecto) | Una clave en el almacén clave-valor de Consul: `mercado/strangler-fig/migration` | `PUT /admin/migration` en **cualquier** réplica, o editando la clave en la UI de Consul | Las dos se enteran en milisegundos |
+| **`file`** (opción B) | [`config/migration.json`](config/migration.json), montado en los dos gateways | Editando el archivo. La API responde `409` | Las dos releen el archivo en ~1 s |
+| `memory` | La memoria de cada gateway | `PUT /admin/migration` | **Cada una tiene el suyo**: el problema de arriba (experimento 7) |
+
+```mermaid
+sequenceDiagram
+    participant A as gateway-1
+    participant C as Consul KV
+    participant B as gateway-2
+    A->>C: GET migration?index=12&wait=30s (espera)
+    B->>C: GET migration?index=12&wait=30s (espera)
+    Note over A: PUT /admin/migration/stage/3
+    A->>C: PUT migration = {"stage":3, ...}
+    C-->>A: índice 13 + el estado nuevo
+    C-->>B: índice 13 + el estado nuevo
+    A->>C: GET migration?index=13&wait=30s
+    B->>C: GET migration?index=13&wait=30s
+```
+
+**Opción A, Consul** ([`ConsulSource`](gateway/src/main/java/com/mercadoinventos/gateway/ConsulSource.java)). Cada réplica hace una **consulta bloqueante**: un GET con el índice de la última versión que vio. Consul no responde hasta que la clave cambia (o pasan 30 s), así que el aviso llega al instante y sin consultar cada segundo. Al arrancar, la réplica crea la clave con `?cas=0`, que solo escribe si no existe: si las dos arrancan a la vez, gana una y la otra lee el estado de la primera. Si alguien guarda algo inválido en la clave, el gateway lo registra en el log y sigue con el último estado válido. Si Consul cae, las réplicas siguen enrutando con lo último que leyeron, pero no se puede cambiar de etapa hasta que vuelva.
+
+**Opción B, archivo** ([`FileSource`](gateway/src/main/java/com/mercadoinventos/gateway/FileSource.java)). El estado es configuración: se edita `config/migration.json`, el cambio queda en Git como cualquier otro, y cada gateway mira la fecha del archivo cada segundo. Para una prueba rápida no hace falta nada más. En prod, el archivo no se edita a mano en cada máquina: lo distribuye el pipeline (o un `ConfigMap` de Kubernetes), y eso es justamente la infraestructura extra que la opción A ya resuelve.
 
 ## Los datos: lo difícil de verdad
 
@@ -95,13 +124,14 @@ Para esto hubo que **tocar el legado**: los endpoints `/internal/orders` y la co
 
 | Servicio | Qué es | Puerto |
 |---|---|---|
-| `gateway` | Spring Cloud Gateway: el único punto de entrada. `GET/PUT /admin/migration` | 8080 |
+| `gateway-1`, `gateway-2` | Spring Cloud Gateway, dos réplicas de la misma imagen: el punto de entrada. `GET/PUT /admin/migration` | 8080, 8081 |
+| `consul` | Donde vive el estado de la migración (opción A). UI: http://localhost:8500 | 8500 |
 | `legacy-shop` | FastAPI: el monolito, con su base `legacy_shop` | 8120 |
 | `catalog` | Quarkus: el catálogo nuevo, base `catalog` | 8101 |
 | `orders` | Quarkus: pedidos nuevo, base `orders`. `GET/PUT /admin/sync` | 8102 |
 | `postgres` | Las tres bases | 5432 |
 
-El cliente solo debería usar el puerto 8080. Los demás están publicados para mirar adentro.
+El cliente solo debería usar los gateways (8080 y 8081). Los demás puertos están publicados para mirar adentro.
 
 ## Levántalo
 
@@ -157,13 +187,32 @@ El smoke recorre las 5 etapas, el canary y el rollback, y apaga el legado. Al te
    ```
    Todo sigue funcionando. Una ruta que nunca se migró (`/api/legacy-only`) da `404`: antes de apagar un legado de verdad, hay que confirmar con datos (los de la etapa 1) que nadie la usaba. El gateway no deja apagar el legado mientras recibe tráfico: `{"legacyEnabled": false}` en la etapa 3 responde `400`.
 
+7. **Dos réplicas, un estado.** Cambia la etapa en una réplica y mira la otra:
+   ```bash
+   curl -X PUT localhost:8080/admin/migration/stage/3
+   curl -s localhost:8081/admin/migration      # "stage": 3, "source": "consul"
+   ```
+   También puedes cambiarla desde la UI de Consul (http://localhost:8500, *Key/Value*): las dos réplicas lo ven en menos de un segundo. Ahora repite con el estado en memoria:
+   ```bash
+   MIGRATION_SOURCE=memory docker compose up -d gateway-1 gateway-2
+   curl -X PUT localhost:8080/admin/migration/stage/2
+   curl -s localhost:8081/admin/migration      # "stage": 1  ← la otra réplica no se enteró
+   ```
+   Medido: el 8080 en la etapa 2 y el 8081 en la 1. Detrás de un balanceador, la mitad de las peticiones de catálogo irían al sistema nuevo y la otra mitad al legado.
+
+8. **Opción B: el estado en un archivo.**
+   ```bash
+   MIGRATION_SOURCE=file docker compose up -d gateway-1 gateway-2
+   ```
+   Edita [`config/migration.json`](config/migration.json): cambia `"stage": 1` por `3`, `"catalog"` por `"NEW"` y `"ordersToNewPercent"` por `10`. En unos 2 s, los dos gateways están en la etapa 3. `PUT /admin/migration` responde `409`: en este modo, el estado es configuración. Deja el archivo como estaba y vuelve a Consul con `docker compose up -d gateway-1 gateway-2`.
+
 ## ¿Qué cambia en dev y prod?
 
 Este lab no trae overlays de ambiente. Lo que cambia:
 
 | Aspecto | Local (este lab) | Prod |
 |---|---|---|
-| Estado de la migración | En memoria del gateway, por API | En configuración versionada (Git), aplicada por el pipeline. Con varias réplicas del gateway, el estado en memoria de cada una no sirve: tiene que salir de un lugar compartido |
+| Estado de la migración | Consul de un nodo (opción A) o un archivo montado (opción B) | Consul en 3 o 5 servidores, con ACL para que solo el pipeline escriba la clave; o la opción B con el archivo en Git y distribuido por el pipeline. Nunca en la memoria de cada réplica |
 | `/admin/migration` | Sin autenticación ⚠️ | Protegido, o inexistente (solo configuración) |
 | Canary | Sorteo por petición | **Pegajoso** por cliente (cookie o hash del usuario), para que una persona no salte entre sistemas. Y se sube por pasos (1 %, 5 %, 25 %...) mirando errores y latencia (lab 10) |
 | Decidir si avanzar | A mano | Métricas comparadas: tasa de error y p95 del servicio nuevo contra el legado. Si empeoran, rollback automático |

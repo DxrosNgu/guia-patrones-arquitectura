@@ -244,8 +244,12 @@ En los README aparece otro símbolo, ⚠️: marca una **simplificación conscie
 - **L20-2 🟢 El canary sortea cada petición**, no cada cliente. Así se ve el problema de la ventana de sincronización (experimento 4), y el canary pegajoso queda como ejercicio.
 - **L20-3 🟢 El catálogo se migra con una copia inicial** porque en el lab es de solo lectura. Los pedidos se sincronizan en los dos sentidos cada segundo, con rangos de ids separados (1001… y 500001…) y copias idempotentes.
 - **L20-4 🟢 Al legado se le agregaron `/internal/orders` y la columna `origen`.** Sin tocarlo, la única forma de sincronizar sería leer su base o usar CDC (lab 15), y el lab sumaría Debezium.
-- **L20-5 🟡 El estado de la migración vive en la memoria del gateway**, sin autenticación (⚠️ en el README). Con varias réplicas del gateway no serviría.
-  **Pregunta:** ¿quieres que el estado salga de Consul KV o de un archivo de configuración con refresco, para mostrar cómo se haría con varias réplicas?
+- **L20-5 ✅ El estado de la migración vivía en la memoria del gateway.** **Respuesta:** que salga de Consul, y dejar un archivo de configuración como opción B para una prueba rápida. **Hecho:** el lab corre ahora **dos réplicas** del gateway (8080 y 8081) y `MIGRATION_SOURCE` elige dónde vive el estado:
+  - `consul` (opción A, por defecto): una clave en Consul KV. Las réplicas la siguen con consultas bloqueantes, así que un cambio hecho en una (o en la UI de Consul) llega a la otra en milisegundos. El smoke lo comprueba.
+  - `file` (opción B): `config/migration.json`, que los gateways releen al cambiar. La API responde `409`.
+  - `memory`: queda para el experimento que muestra el problema (medido: una réplica en la etapa 2 y la otra en la 1).
+
+  Hay tests con un Consul real (Testcontainers) que simulan las dos réplicas, y tests de la opción B.
 - **L20-6 🟢 Sin frontend**: el catálogo nombraba gateway, Quarkus y FastAPI. Lo que se migra se ve con las cabeceras `X-Route` y `X-Served-By`.
 
 ### Lab 21 · Micro-frontends

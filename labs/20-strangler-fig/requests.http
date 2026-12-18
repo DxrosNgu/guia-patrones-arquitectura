@@ -1,5 +1,7 @@
 ### Lab 20 · Strangler Fig
 @gw = http://localhost:8080
+@gw2 = http://localhost:8081
+@consul = http://localhost:8500
 @legacy = http://localhost:8120
 @orders = http://localhost:8102
 
@@ -63,3 +65,15 @@ Content-Type: application/json
 
 ### Las rutas activas del gateway (Actuator)
 GET {{gw}}/actuator/gateway/routes
+
+### La OTRA réplica del gateway: el mismo estado (sale de Consul)
+GET {{gw2}}/admin/migration
+
+### El estado, tal como está guardado en Consul
+GET {{consul}}/v1/kv/mercado/strangler-fig/migration?raw
+
+### Cambiar el estado escribiendo directo en Consul (las dos réplicas lo ven al instante)
+PUT {{consul}}/v1/kv/mercado/strangler-fig/migration
+Content-Type: application/json
+
+{"stage": 0, "catalog": "NEW", "ordersToNewPercent": 50, "legacyEnabled": true}

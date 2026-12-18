@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Prueba de humo del lab 20: las 5 etapas del Strangler Fig, el canary por pesos, el rollback en caliente
-# y la sincronización de pedidos entre el legado y el servicio nuevo. Tarda ~1 min.
+# la sincronización de pedidos entre el legado y el servicio nuevo, y que las dos réplicas del gateway
+# compartan el estado de la migración (Consul). Tarda ~1 min.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 GW=http://localhost:8080
+GW2=http://localhost:8081      # la otra réplica del gateway
+CONSUL=http://localhost:8500
 LEGACY=http://localhost:8120
 ORDERS=http://localhost:8102
 fail() { echo "❌ $1"; exit 1; }
@@ -25,7 +28,7 @@ restore() {
 }
 trap restore EXIT
 
-wait_for "$GW/actuator/health"; wait_for "$ORDERS/q/health/ready"; wait_for "$LEGACY/health"
+wait_for "$GW/actuator/health"; wait_for "$GW2/actuator/health"; wait_for "$ORDERS/q/health/ready"; wait_for "$LEGACY/health"
 sync true; stage 1
 who="smoke$RANDOM"
 
@@ -37,6 +40,13 @@ ok "etapa 1 → todo pasa por el gateway al legado; el pedido $old lo creó el l
 
 # Etapa 2: el catálogo pasa al servicio nuevo, con el MISMO contrato.
 stage 2
+# El estado vive en Consul: la OTRA réplica del gateway también cambió, sin que nadie la llamara.
+for _ in $(seq 1 20); do [ "$(curl -fsS "$GW2/admin/migration" | json 'd["stage"]')" = 2 ] && break; sleep 0.25; done
+[ "$(curl -fsS "$GW2/admin/migration" | json 'd["stage"], d["source"]')" = "2 consul" ] \
+  && [ "$(curl -fsS "$CONSUL/v1/kv/mercado/strangler-fig/migration?raw" | json 'd["stage"]')" = 2 ] \
+  && [ "$(curl -fsS -o /dev/null -D - "$GW2/api/catalog/products" | tr -d '\r' | awk -F': ' 'tolower($1) == "x-served-by" {print $2}')" = catalog ] \
+  || fail "la réplica 2 del gateway no siguió el estado de Consul"
+ok "estado en Consul: la etapa se cambió en el gateway 8080 y el 8081 también enruta /api/catalog al servicio nuevo"
 [ "$(served_by /api/catalog/products/INV-004)" = catalog ] || fail "etapa 2: catálogo"
 same=$(python3 -c "
 import json, urllib.request
