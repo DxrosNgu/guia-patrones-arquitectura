@@ -240,6 +240,8 @@ Los puertos son los mismos en todos los labs:
 | 8500 | Consul |
 | 5432 · 6379 · 9092 · 27017 | Postgres · Redis · Kafka · MongoDB |
 
+Todos se publican solo en `127.0.0.1`, así que solo tu máquina llega a ellos (por qué, en [`docs/ambientes.md`](docs/ambientes.md#reglas-que-siguen-todos-los-labs)).
+
 ---
 
 ## 4. Ambientes: local, dev y prod

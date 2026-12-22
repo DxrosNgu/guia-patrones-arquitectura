@@ -42,6 +42,8 @@ flowchart LR
 
 Cada etapa se activa **en caliente**: `PUT /admin/migration/stage/3`. El gateway no se reinicia, y los servicios tampoco.
 
+> ⚠️ **Estos mandos no piden autenticación.** `/admin/migration` está en el mismo puerto que usan los clientes: quien llegue al gateway puede mandar todo el tráfico al legado o al sistema nuevo. Lo mismo pasa con `/admin/sync` de pedidos. En el lab los puertos se publican solo en `127.0.0.1`, así que solo tu máquina llega a ellos. En prod van protegidos: en un puerto de administración que no sale a internet y con un token que tenga un rol de operador (como `buyer` en el lab 07). O no existen: la etapa sale de configuración versionada (opción B) que solo cambia el pipeline.
+
 ### La etapa 1 no es un trámite
 
 Poner el gateway como proxy transparente parece no cambiar nada, y por eso suele saltarse. Pero es el paso que permite todos los demás: desde ese momento, **todo** el tráfico pasa por un punto que se puede reconfigurar. Además, ahí se mide cómo usan el legado sus clientes, qué rutas existen de verdad y cuánto tarda cada una. Es la línea base para comparar.

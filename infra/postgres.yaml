@@ -14,7 +14,7 @@ services:
       # Bases que se crean en el primer arranque (separadas por espacio).
       APP_DATABASES: ${POSTGRES_APP_DATABASES:-catalog orders inventory payments shipping wallet order_saga order_history legacy_shop shop}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
       - postgres-data:/var/lib/postgresql/data

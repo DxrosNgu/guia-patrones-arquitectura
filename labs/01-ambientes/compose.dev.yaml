@@ -24,7 +24,7 @@ services:
     environment:
       QUARKUS_DATASOURCE_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD}
     ports:
-      - "8111:8080"
+      - "127.0.0.1:8111:8080"
 
   inventory:
     build: !reset null
@@ -32,10 +32,10 @@ services:
     environment:
       SUPPLIER_API_KEY: ${SUPPLIER_API_KEY:?Define SUPPLIER_API_KEY (en un dev real lo inyecta el pipeline)}
     ports:
-      - "8113:8000"
+      - "127.0.0.1:8113:8000"
 
   frontend:
     build: !reset null
     pull_policy: never
     ports:
-      - "3100:80"
+      - "127.0.0.1:3100:80"

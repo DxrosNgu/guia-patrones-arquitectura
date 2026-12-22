@@ -5,7 +5,7 @@ services:
     command: ["postgres", "-c", "wal_level=logical"]
 
   orders:
-    ports: ["8102:8080"]
+    ports: ["127.0.0.1:8102:8080"]
 
   connect:
-    ports: ["8083:8083"]   # API REST de Kafka Connect: http://localhost:8083/connectors
+    ports: ["127.0.0.1:8083:8083"]   # API REST de Kafka Connect: http://localhost:8083/connectors

@@ -78,7 +78,7 @@ services:
       KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka-3:9092
 
   kafka-ui:
-    ports: !override ["8290:8080"]   # solo para mirar el clúster durante el lab
+    ports: !override ["127.0.0.1:8290:8080"]   # solo para mirar el clúster durante el lab
     environment:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: *bootstrap
 
@@ -102,7 +102,7 @@ services:
     build: !reset null
     pull_policy: never
     restart: unless-stopped
-    ports: !override ["8202:8080"]
+    ports: !override ["127.0.0.1:8202:8080"]
     environment:
       KAFKA_BOOTSTRAP_SERVERS: *bootstrap
       # acks=all: Kafka confirma solo con min.insync.replicas (2) copias. El default de SmallRye
@@ -113,7 +113,7 @@ services:
     build: !reset null
     pull_policy: never
     restart: unless-stopped
-    ports: !override ["8203:8000"]
+    ports: !override ["127.0.0.1:8203:8000"]
     environment:
       KAFKA_BOOTSTRAP_SERVERS: *bootstrap
 

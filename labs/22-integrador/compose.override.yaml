@@ -2,14 +2,14 @@
 # Los demás puertos se publican para mirar adentro y para los experimentos.
 services:
   frontend:
-    ports: ["3000:80"]
+    ports: ["127.0.0.1:3000:80"]
   gateway:
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
   orders:
-    ports: ["8102:8080"]
+    ports: ["127.0.0.1:8102:8080"]
   history-api:
-    ports: ["8108:8000"]
+    ports: ["127.0.0.1:8108:8000"]
   payment-provider:
-    ports: ["8122:8000"]
+    ports: ["127.0.0.1:8122:8000"]
   shipping:
-    ports: ["8105:8000"]
+    ports: ["127.0.0.1:8105:8000"]
