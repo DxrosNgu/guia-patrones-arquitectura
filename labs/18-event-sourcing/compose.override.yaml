@@ -1,4 +1,4 @@
 # Ambiente LOCAL (Compose lo carga solo).
 services:
   wallet:
-    ports: ["8106:8080"]
+    ports: ["127.0.0.1:8106:8080"]

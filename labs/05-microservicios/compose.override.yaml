@@ -3,19 +3,19 @@
 #   ingenua:  9102 orders · 9103 inventory · 9104 payments · 9109 report
 services:
   orders:
-    ports: ["8102:8080"]
+    ports: ["127.0.0.1:8102:8080"]
   inventory:
-    ports: ["8103:8000"]
+    ports: ["127.0.0.1:8103:8000"]
   payments:
-    ports: ["8104:8080"]
+    ports: ["127.0.0.1:8104:8080"]
   report:
-    ports: ["8109:8000"]
+    ports: ["127.0.0.1:8109:8000"]
 
   orders-naive:
-    ports: ["9102:8080"]
+    ports: ["127.0.0.1:9102:8080"]
   inventory-naive:
-    ports: ["9103:8000"]
+    ports: ["127.0.0.1:9103:8000"]
   payments-naive:
-    ports: ["9104:8080"]
+    ports: ["127.0.0.1:9104:8080"]
   report-naive:
-    ports: ["9109:8000"]
+    ports: ["127.0.0.1:9109:8000"]

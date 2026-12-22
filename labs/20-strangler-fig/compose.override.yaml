@@ -2,14 +2,14 @@
 # El cliente solo debería usar los gateways (8080 y 8081: dos réplicas). Los demás puertos son para mirar adentro.
 services:
   gateway-1:
-    ports: ["8080:8080"]
+    ports: ["127.0.0.1:8080:8080"]
   gateway-2:
-    ports: ["8081:8080"]
+    ports: ["127.0.0.1:8081:8080"]
   consul:
-    ports: ["8500:8500"]
+    ports: ["127.0.0.1:8500:8500"]
   legacy-shop:
-    ports: ["8120:8000"]
+    ports: ["127.0.0.1:8120:8000"]
   catalog:
-    ports: ["8101:8080"]
+    ports: ["127.0.0.1:8101:8080"]
   orders:
-    ports: ["8102:8080"]
+    ports: ["127.0.0.1:8102:8080"]

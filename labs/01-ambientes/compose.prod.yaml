@@ -37,7 +37,7 @@ services:
     pull_policy: never
     # API pública: otro origen distinto del frontend (como api.mercado.com vs www.mercado.com).
     ports:
-      - "8201:8080"
+      - "127.0.0.1:8201:8080"
     environment:
       QUARKUS_DATASOURCE_PASSWORD_FILE: /run/secrets/db_password
       # CORS: qué orígenes pueden leer esta API desde un navegador. Una lista explícita, nunca "*".
@@ -60,7 +60,7 @@ services:
     build: !reset null
     pull_policy: never
     ports:
-      - "3200:80"
+      - "127.0.0.1:3200:80"
     environment:
       PUBLIC_API_URL: ${PUBLIC_API_URL:-}
 
@@ -70,7 +70,7 @@ services:
     volumes:
       - ./cors-demo:/usr/share/nginx/html:ro
     ports:
-      - "3299:80"
+      - "127.0.0.1:3299:80"
 
 secrets:
   db_password:

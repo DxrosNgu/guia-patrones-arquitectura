@@ -55,6 +55,7 @@ docker compose -f compose.yaml -f compose.prod.yaml --env-file .env.prod config
    - El contenedor: el entrypoint falla si un `*_FILE` apunta a un archivo inexistente.
 6. **Secretos:** local usa valores falsos, dev usa variables del entorno que despliega y prod usa archivos en `/run/secrets` con la convención `*_FILE`.
 7. **Solo lo necesario expuesto:** local expone todo, dev expone servicios y herramientas, y prod expone solo el punto de entrada.
+8. **Los puertos se publican solo en `127.0.0.1`:** `"127.0.0.1:8080:8080"`, nunca `"8080:8080"`. Sin la IP, Docker escucha en todas las interfaces de tu máquina y, en Linux, se salta el firewall (ufw). En una red compartida (oficina, universidad, café), otro equipo llegaría a Postgres con `admin/admin`, a Redis sin contraseña o a Kafka UI. Si necesitas entrar desde otro equipo (un celular en tu red, por ejemplo), quita el `127.0.0.1:` solo de ese puerto y solo mientras pruebas.
 
 ## Qué cambia entre ambientes
 

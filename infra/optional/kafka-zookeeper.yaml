@@ -31,7 +31,7 @@ services:
     volumes:
       - ./kafka-zookeeper/server.properties:/etc/kafka-zk/server.properties:ro
     ports:
-      - "9092:29092"
+      - "127.0.0.1:9092:29092"
     depends_on:
       zookeeper:
         condition: service_healthy
@@ -48,7 +48,7 @@ services:
       KAFKA_CLUSTERS_0_NAME: mercado-inventos-zk
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
     ports:
-      - "${KAFKA_UI_PORT:-8090}:8080"
+      - "127.0.0.1:${KAFKA_UI_PORT:-8090}:8080"
     depends_on:
       kafka:
         condition: service_healthy

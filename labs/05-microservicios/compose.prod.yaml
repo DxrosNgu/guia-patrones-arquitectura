@@ -51,7 +51,7 @@ services:
       db-orders: {condition: service_healthy}
       inventory: {condition: service_healthy}
       payments: {condition: service_healthy}
-    ports: ["8102:8080"]
+    ports: ["127.0.0.1:8102:8080"]
 
   inventory:
     build: !reset null
@@ -76,7 +76,7 @@ services:
     build: !reset null
     pull_policy: never
     restart: unless-stopped
-    ports: ["8109:8000"]
+    ports: ["127.0.0.1:8109:8000"]
 
 volumes:
   db-orders:
